@@ -16,3 +16,14 @@ assert.equal(F.importRows(basic,F.guess(basic.headers),'a',[]).trades[0].pnl,10.
 const feed=F.csv(header+';Trade ID\n'+line+';NT8:1:2')
 assert.equal(F.ninjaRows(feed,F.ninjaMap(feed.headers),new Map([['A','1']]),trades,false).duplicates.length,1)
 assert.equal(F.metrics(trades).pnl,-2405.2)
+
+// Synthetic compact German export with a trailing empty column.
+const detailed=F.csv(header+';Clearing Fee;Exchange Fee;IP Fee;NFA Fee;\r\n'+
+  'Demo;ES;Short;1;20;21;09012025 09:00:00;09012025 10:00:00;-54,25 $;2,00 $;5;6;7;0,90 $;1,20 $;0,10 $;0,05 $;')
+const detailMap=F.ninjaMap(detailed.headers)
+const readDetailed=gross=>F.ninjaRows(detailed,detailMap,new Map([['Demo','demo']]),[],gross)
+const [trade]=readDetailed(false).trades
+assert.deepEqual([trade.date,trade.fees,trade.pnl],['2025-01-09',4.25,-54.25])
+assert.equal(readDetailed(true).trades[0].pnl,-58.5)
+detailed.rows[0][detailMap.exchange]='?'
+assert.equal(readDetailed(false).errors.length,1)

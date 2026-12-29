@@ -67,6 +67,7 @@
   }
   function niceScale(values){let min=0,max=0;for(const v of values){if(Number.isFinite(v)){min=Math.min(min,v);max=Math.max(max,v);}}if(min===max){min=-1;max=1;}const span=max-min,pad=span*.08;min=min<0?min-pad:0;max=max>0?max+pad:0;const raw=(max-min)/5,power=10**Math.floor(Math.log10(raw)),ratio=raw/power,step=Math.max(.01,(ratio<=1?1:ratio<=2?2:ratio<=5?5:10)*power);min=Math.floor(min/step)*step;max=Math.ceil(max/step)*step;const ticks=[];for(let i=0;i<=Math.round((max-min)/step);i++)ticks.push(Number((min+i*step).toFixed(8)));return {min,max,step,ticks};}
   function stamp(s){
+    s=s.replace(/^(\d{2})(\d{2})(\d{4})(?=[ T])/,'$1.$2.$3');
     const m=s.match(/^(\d{1,4})([-./])(\d{1,2})\2(\d{1,4})[ T](\d{1,2}):([0-5]\d)(?::([0-5]\d)(\.\d+)?)?\s*(AM|PM)?$/i);
     if(!m)return null;
     const [,a,sep,b,c,h,min,sec='00',frac='',ampm]=m;
@@ -83,6 +84,7 @@
       quantity:'qty quantity menge anzahl kontrakte',entry:'entryprice einstiegspreis eintrittspreis',
       exit:'exitprice ausstiegspreis austrittspreis',entryAt:'entrytime einstiegszeit eintrittszeit',
       exitAt:'exittime ausstiegszeit austrittszeit',pnl:'profit gewinn gewinnverlust pnl netprofit',
+      clearing:'clearingfee',exchange:'exchangefee',ip:'ipfee',nfa:'nfafee',
       fees:'commission provision kommission gebühren fees',mae:'mae',mfe:'mfe',etd:'etd',sourceId:'tradeid'
     };
     const map=Object.fromEntries(Object.entries(fields).map(([k,v])=>[k,headers.findIndex(h=>v.split(' ').includes(norm(h)))]));
@@ -115,9 +117,16 @@
         }
         const {quantity,entry,exit}=values;
         if(quantity<=0||(!get('sourceId').startsWith('MT5:')&&!Number.isSafeInteger(quantity)))throw Error('Kontraktzahl prüfen');
-        const fees=Math.abs(values.fees??0);
+        const feeDetails={commission:Math.abs(values.fees??0)};
+        for(const k of ['clearing','exchange','ip','nfa']){
+          if(!get(k))continue;
+          const amount=number(get(k));
+          if(amount===null)throw Error('Ungültige Gebühr: '+k);
+          feeDetails[k]=Math.abs(amount);
+        }
+        const fees=Number(Object.values(feeDetails).reduce((sum,v)=>sum+v,0).toFixed(8));
         const externalId='nt8:'+JSON.stringify(get('sourceId')?[get('account'),get('sourceId')]:[market,direction,quantity,entryAt,exitAt,entry,exit]);
-        const t={...values,sourceTradeId:get('sourceId'),accountId,market,direction,entryAt,exitAt,externalId,fees,sourceAccount:get('account'),
+        const t={...values,feeDetails,sourceTradeId:get('sourceId'),accountId,market,direction,entryAt,exitAt,externalId,fees,sourceAccount:get('account'),
           date:exitAt.slice(0,10),time:exitAt.slice(11,16),pnl:values.pnl-(gross?fees:0),setup:get('sourceId').startsWith('MT5:')?'MT5':'NinjaTrader',note:'',risk:null};
         const key=fingerprint(t);
         if(seen.has(key)||anonymous.has(signature(t))||(!t.sourceTradeId&&identified.has(signature(t))))duplicates.push(i+2);
