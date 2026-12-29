@@ -1,0 +1,18 @@
+const assert=require('node:assert/strict')
+const F=require('./journal-features')
+const header='Account;Instrument;Market pos.;Qty;Entry price;Exit price;Entry time;Exit time;Profit;Commission;MAE;MFE;ETD'
+const line='A;MNQ 06-26;Long;2;20100,25;20101;3/2/2026 11:58:02 PM;3/3/2026 12:00:01 AM;($1,200.50);2,10;10;20;'
+const parsed=F.csv([header,line,line,line.replace(/^A/,'B'),line.replace(';2;',';0;')].join('\n'))
+const map=F.ninjaMap(parsed.headers)
+const run=old=>F.ninjaRows(parsed,map,new Map([['A','1'],['B','2']]),old,true)
+const {trades,duplicates,errors}=run([])
+assert.deepEqual([trades.length,duplicates,errors.length],[2,[3],1])
+const t=trades[0]
+assert.deepEqual([t.date,t.time,t.pnl,t.mae,t.mfe,t.etd,t.entry],['2026-03-03','00:00',-1202.6,10,20,null,20100.25])
+assert.equal(run(trades).trades.length,0)
+const basic=F.csv('Datum;Markt;P&L\n01.02.2026;ES;10,20')
+assert.equal(F.ninjaMap(basic.headers),null)
+assert.equal(F.importRows(basic,F.guess(basic.headers),'a',[]).trades[0].pnl,10.2)
+const feed=F.csv(header+';Trade ID\n'+line+';NT8:1:2')
+assert.equal(F.ninjaRows(feed,F.ninjaMap(feed.headers),new Map([['A','1']]),trades,false).duplicates.length,1)
+assert.equal(F.metrics(trades).pnl,-2405.2)

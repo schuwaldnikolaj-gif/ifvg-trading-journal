@@ -66,5 +66,65 @@
     return {kind,start:bounds.start,end:bounds.end,through:end,ongoing,future:bounds.start>today,previous:{start:previous.start,end:previousEnd},current,prior,delta:{pnl:m.pnl-prior.metrics.pnl,winrate:m.count&&prior.metrics.count?m.winrate-prior.metrics.winrate:null},plan:{kept:kept.length,known:known.length},emotions};
   }
   function niceScale(values){let min=0,max=0;for(const v of values){if(Number.isFinite(v)){min=Math.min(min,v);max=Math.max(max,v);}}if(min===max){min=-1;max=1;}const span=max-min,pad=span*.08;min=min<0?min-pad:0;max=max>0?max+pad:0;const raw=(max-min)/5,power=10**Math.floor(Math.log10(raw)),ratio=raw/power,step=Math.max(.01,(ratio<=1?1:ratio<=2?2:ratio<=5?5:10)*power);min=Math.floor(min/step)*step;max=Math.ceil(max/step)*step;const ticks=[];for(let i=0;i<=Math.round((max-min)/step);i++)ticks.push(Number((min+i*step).toFixed(8)));return {min,max,step,ticks};}
-  const api={periodBounds,shiftPeriod,periodProfile,profitability,performanceSeries,niceScale,checklist,ordered,multiple,metrics,validDate,week,weekTrades,groups,tracker,filter,number,csv,guess,importRows,fingerprint};root.JournalFeatures=api;if(typeof module!=='undefined')module.exports=api;
+  function stamp(s){
+    const m=s.match(/^(\d{1,4})([-./])(\d{1,2})\2(\d{1,4})[ T](\d{1,2}):([0-5]\d)(?::([0-5]\d)(\.\d+)?)?\s*(AM|PM)?$/i);
+    if(!m)return null;
+    const [,a,sep,b,c,h,min,sec='00',frac='',ampm]=m;
+    const pad=v=>String(v).padStart(2,'0');
+    const [year,month,day]=sep==='-'?[a,b,c]:sep==='/'?[c,a,b]:[c,b,a];
+    const date=year+'-'+pad(month)+'-'+pad(day);
+    if(!validDate(date)||(ampm?(+h<1||+h>12):+h>23))return null;
+    const hour=ampm?+h%12+(/pm/i.test(ampm)?12:0):+h;
+    return date+'T'+pad(hour)+':'+min+':'+sec+frac.replace(/0+$/,'').replace(/\.$/,'');
+  }
+  function ninjaMap(headers){
+    const fields={
+      account:'account konto',market:'instrument symbol',direction:'marketpos marketposition marktposition position side richtung',
+      quantity:'qty quantity menge anzahl kontrakte',entry:'entryprice einstiegspreis eintrittspreis',
+      exit:'exitprice ausstiegspreis austrittspreis',entryAt:'entrytime einstiegszeit eintrittszeit',
+      exitAt:'exittime ausstiegszeit austrittszeit',pnl:'profit gewinn gewinnverlust pnl netprofit',
+      fees:'commission provision kommission gebühren fees',mae:'mae',mfe:'mfe',etd:'etd',sourceId:'tradeid'
+    };
+    const map=Object.fromEntries(Object.entries(fields).map(([k,v])=>[k,headers.findIndex(h=>v.split(' ').includes(norm(h)))]));
+    if(map.entryAt<0&&map.exitAt<0||map.entry<0&&map.exit<0&&map.exitAt<0)return null;
+    const missing=['market','direction','quantity','entry','exit','entryAt','exitAt','pnl'].filter(k=>map[k]<0);
+    if(missing.length)throw Error('Unvollständiger Trades-Export. Fehlende Felder: '+missing.join(', '));
+    return map;
+  }
+  function ninjaRows(parsed,map,targets,existing,gross){
+    const trades=[],errors=[],duplicates=[],seen=new Set(existing.map(fingerprint));
+    const signature=t=>JSON.stringify([t.accountId,t.market,t.direction,t.quantity,t.entry,t.exit,t.entryAt,t.exitAt]);
+    const anonymous=new Set(), identified=new Set();
+    function remember(t){
+      if(t.entryAt)(t.sourceTradeId?identified:anonymous).add(signature(t));
+    }
+    existing.forEach(remember);
+    parsed.rows.forEach((row,i)=>{
+      try{
+        const get=k=>(row[map[k]]||'').trim();
+        const accountId=targets.get(get('account'));
+        const entryAt=stamp(get('entryAt')),exitAt=stamp(get('exitAt'));
+        const market=get('market').toUpperCase(),direction=get('direction').toUpperCase();
+        if(!accountId||row.length!==parsed.headers.length||!market||!['LONG','SHORT'].includes(direction))throw Error('Konto, Spalten, Markt oder Richtung prüfen');
+        if(!entryAt||!exitAt||entryAt>exitAt)throw Error('Entry-/Exit-Zeit prüfen');
+        const values={};
+        for(const k of ['quantity','entry','exit','pnl','fees','mae','mfe','etd']){
+          const n=number(get(k));
+          if(n===null&&(get(k)||['quantity','entry','exit','pnl'].includes(k)))throw Error('Ungültiger Wert: '+k);
+          values[k]=n;
+        }
+        const {quantity,entry,exit}=values;
+        if(quantity<=0||(!get('sourceId').startsWith('MT5:')&&!Number.isSafeInteger(quantity)))throw Error('Kontraktzahl prüfen');
+        const fees=Math.abs(values.fees??0);
+        const externalId='nt8:'+JSON.stringify(get('sourceId')?[get('account'),get('sourceId')]:[market,direction,quantity,entryAt,exitAt,entry,exit]);
+        const t={...values,sourceTradeId:get('sourceId'),accountId,market,direction,entryAt,exitAt,externalId,fees,sourceAccount:get('account'),
+          date:exitAt.slice(0,10),time:exitAt.slice(11,16),pnl:values.pnl-(gross?fees:0),setup:get('sourceId').startsWith('MT5:')?'MT5':'NinjaTrader',note:'',risk:null};
+        const key=fingerprint(t);
+        if(seen.has(key)||anonymous.has(signature(t))||(!t.sourceTradeId&&identified.has(signature(t))))duplicates.push(i+2);
+        else {remember(t);seen.add(key);trades.push(t)}
+      }catch(e){errors.push({row:i+2,message:e.message})}
+    });
+    return {trades,errors,duplicates};
+  }
+  const api={ninjaMap,ninjaRows,periodBounds,shiftPeriod,periodProfile,profitability,performanceSeries,niceScale,checklist,ordered,multiple,metrics,validDate,week,weekTrades,groups,tracker,filter,number,csv,guess,importRows,fingerprint};root.JournalFeatures=api;if(typeof module!=='undefined')module.exports=api;
 })(typeof globalThis!=='undefined'?globalThis:window);
