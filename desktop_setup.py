@@ -7,6 +7,7 @@ import shutil
 import struct
 import subprocess
 import sys
+import tempfile
 import webbrowser
 
 URL = 'http://127.0.0.1:8765/'
@@ -14,13 +15,40 @@ NAME = 'Live Up Club - IFVG Journal (Lokal)'
 REQUIRED = ('Journal-Lokal.cmd','index.html','bridge/local_server.py','bridge/local.js','bridge/sync.py')
 
 
-def locate(base):
+def complete(root):
+    return all((root/p).is_file() for p in REQUIRED)
+
+
+def prepare(base, source):
+    """Reuse a full installation or stage the packaged files in a fresh directory."""
     root = base/'LiveUpClub'
     if root.is_dir():
-        for candidate in [root, *root.glob('ifvg-trading-journal*')]:
-            if all((candidate/p).is_file() for p in REQUIRED):
+        for candidate in [root, root/'Journal-App', *root.glob('ifvg-trading-journal*')]:
+            if complete(candidate):
                 return candidate.resolve()
-    raise RuntimeError('Journal-Lokal.cmd und bridge fehlen in '+str(root))
+    if not complete(source):
+        missing = ', '.join(p for p in REQUIRED if not (source/p).is_file())
+        raise RuntimeError('Bitte das gesamte GitHub-ZIP entpacken. Im Startordner fehlt: '+missing)
+    root.mkdir(exist_ok=True)
+    target = root/'Journal-App'
+    if target.exists():
+        target = root/'Journal-App-Reparatur'
+        if complete(target):
+            return target.resolve()
+        if target.exists():
+            raise RuntimeError('Zielordner unvollstaendig: '+str(target))
+    with tempfile.TemporaryDirectory(dir=root) as tmp:
+        stage = Path(tmp)/'App'
+        stage.mkdir()
+        files = set(REQUIRED) | {'Screenshot-Ordner.cmd','manifest.json'}
+        files.update(p.name for p in source.iterdir() if p.suffix in ('.js','.css'))
+        for name in sorted(files):
+            dest = stage/name
+            dest.parent.mkdir(exist_ok=True)
+            shutil.copyfile(source/name,dest)
+        shutil.copytree(source/'assets',stage/'assets')
+        stage.rename(target)
+    return target.resolve()
 
 
 def running():
@@ -132,11 +160,13 @@ def install(root):
 if __name__=='__main__':
     try:
         base = Path(os.environ['LOCALAPPDATA'])
-        root = locate(base)
+        source = Path(__file__).resolve().parent
         if sys.argv[1:]==['--start']:
-            start(root,base)
+            if not complete(source):
+                raise RuntimeError("App unvollstaendig. Bitte Desktop-einrichten.cmd erneut starten.")
+            start(source,base)
         else:
-            install(root)
+            install(prepare(base,source))
     except Exception as exc:
         ctypes.windll.user32.MessageBoxW(None,str(exc)[:400],NAME,16)
         sys.exit(1)
