@@ -69,3 +69,11 @@ Trade bearbeiten, Bild wählen oder auf das Dateifeld ziehen. Speichern erzeugt 
 Live-Kennzahlen folgen dem Historienfilter. Backtesting bleibt in IndexedDB, MAE/MFE freiwillig in R, exakte Kombination je Strategie und markierten Kriterien. Kleine Gruppen vorsichtig interpretieren.
 
 Tests mit node --test ninja.test.cjs bridge/feed.test.cjs und python -m unittest discover bridge. NT8-Kompilierung, reale Brokerdaten, RLS, OCR, volle PWA und Geräte-Sync vor produktivem Einsatz separat abnehmen.
+
+## Lokaler Screenshot-Eingang
+
+Journal-Lokal.cmd starten und Screenshot-Ordner.cmd doppelklicken. Den geöffneten Ordner als Ziel für gespeicherte TradingView- oder NinjaTrader-Bilder verwenden. Alternativ per Windows + Umschalt + S einen Ausschnitt aufnehmen und über das Snipping Tool dorthin speichern. Nur den gewünschten Chart aufnehmen. Es gibt keine automatische Bildschirmaufnahme.
+
+Unter Trade-Historie → Screenshot-Eingang zeigt die sichtbare App alle zehn Sekunden neue PNG-, JPEG- und WebP-Dateien bis 12 MB aus %LOCALAPPDATA%\IFVG\Screenshots an. Die lokale Dateiänderungszeit wird mit Entry und Exit einschließlich zehn Minuten Toleranz verglichen. NinjaTrader und Windows sollten dieselbe Zeitzone verwenden. Kopieren oder Bearbeiten kann den Zeitpunkt ändern. Bei mehreren Treffern Konto und Trade selbst wählen. Bei keinem Treffer ist die manuelle Wahl möglich. Vor dem Bestätigen Vorschau und Konto prüfen.
+
+Pro Trade ist ein Bild vorgesehen. Bestehende Bilder bleiben erhalten. Nach Bestätigung speichert die App eine komprimierte Kopie im Journal. Originaldateien bleiben im Ordner. Nach Kontrolle und Backup können sie außerhalb der App archiviert werden. Umbenannte oder geänderte Dateien können erneut erscheinen. Die Zuordnung nutzt keine OCR und leitet keine Handelsdaten aus dem Bild ab.

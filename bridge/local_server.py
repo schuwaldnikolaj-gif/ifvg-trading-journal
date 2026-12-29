@@ -1,5 +1,6 @@
 """Loopback-only journal. Requires only Python 3 and the extracted app."""
 import gzip
+import hashlib
 import json
 import os
 import secrets
@@ -13,6 +14,26 @@ from sync import connected, poll
 
 ROOT = Path(__file__).resolve().parents[1]
 LIMIT = 128 * 1024 * 1024
+
+
+def screenshots(folder):
+    directory = folder/'Screenshots'
+    if directory.resolve()!=folder.resolve()/'Screenshots':
+        raise ValueError('Unexpected screenshot directory')
+    directory.mkdir(exist_ok=True)
+    for path in directory.iterdir():
+        if path.suffix.lower() not in {'.png','.jpg','.jpeg','.webp'}:
+            continue
+        try:
+            if path.is_symlink() or not path.is_file():
+                continue
+            stat = path.stat()
+        except FileNotFoundError:
+            continue
+        if not 0 < stat.st_size <= 12000000:
+            continue
+        ident = hashlib.sha256(f'{path.name}:{stat.st_mtime_ns}:{stat.st_size}'.encode()).hexdigest()
+        yield path, dict(id=ident, name=path.name, time=int(stat.st_mtime*1000))
 
 
 class Journal:
@@ -88,11 +109,21 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(page.encode(),'text/html; charset=utf-8')
         if path=='/local.js':
             return self.send((ROOT/'bridge/local.js').read_bytes(),'application/javascript')
-        if path in ('/journal','/feed'):
+        if path in ('/journal','/feed','/shots') or path.startswith('/shots/'):
             if self.headers.get('X-IFVG')!='local':
                 return self.send_error(403)
             store = self.server.journal
             try:
+                if path=='/shots':
+                    return self.send(json.dumps([item for _,item in screenshots(store.folder)]).encode())
+                if path.startswith('/shots/'):
+                    for file,item in screenshots(store.folder):
+                        if path=='/shots/'+item['id']:
+                            with file.open('rb') as stream:
+                                raw = stream.read(12000001)
+                            if len(raw)<=12000000:
+                                return self.send(raw,'application/octet-stream')
+                    return self.send_error(404)
                 if path=='/journal':
                     with store.lock:
                         return self.send(store.read())

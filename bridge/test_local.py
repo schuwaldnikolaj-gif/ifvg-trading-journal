@@ -45,3 +45,19 @@ class LocalTest(unittest.TestCase):
             with self.assertRaises(HTTPError) as err:
                 self.call(**headers)
             self.assertEqual(err.exception.code,403)
+
+    def test_screenshot_folder(self):
+        def read(path):
+            with urlopen(Request(self.url+path,headers={'X-IFVG':'local'})) as result:
+                return result.read()
+        self.assertEqual(json.loads(read('/shots')),[])
+        folder=self.folder/'Screenshots'
+        (folder/'private.txt').write_bytes(b'ignored')
+        (folder/'chart.PNG').write_bytes(b'example')
+        items=json.loads(read('/shots'))
+        self.assertEqual([x['name'] for x in items],['chart.PNG'])
+        self.assertEqual(read('/shots/'+items[0]['id']),b'example')
+        with self.assertRaises(HTTPError):
+            read('/shots/private.txt')
+        with self.assertRaises(HTTPError):
+            urlopen(self.url+'/shots')
