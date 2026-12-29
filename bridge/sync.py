@@ -4,7 +4,15 @@ from collections import defaultdict, deque
 from datetime import datetime, timezone
 from decimal import Decimal as D
 from pathlib import Path
-from urllib.request import Request, urlopen
+from urllib.request import Request, build_opener, HTTPRedirectHandler
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None
+
+
+urlopen = build_opener(NoRedirect).open
 
 
 def closed(rows, platform):
@@ -59,31 +67,81 @@ def mt_rows():
         mt.shutdown()
 
 
-def poll():
-    path = Path(os.environ['LOCALAPPDATA'])/'IFVG'/'fills.csv'
-    if path.exists() and os.getenv('IFVG_ACCOUNTS'):
+def connected(folder):
+    status = folder/'connected.txt'
+    if not status.exists() or time.time()-status.stat().st_mtime > 90:
+        return []
+    names = status.read_text(encoding='utf-8-sig').splitlines()
+    allowed = os.getenv('IFVG_ACCOUNTS')
+    if allowed:
+        return [name for name in names if name in allowed.split(';')]
+    if len(set(names)) == 2 and all(n.upper().startswith('FNFT') for n in names):
+        return names
+    return []
+
+
+def poll(folder, names):
+    path = folder/'fills.csv'
+    if path.exists() and names:
         with path.open(encoding='utf-8-sig',newline='') as f:
-            yield from closed([r for r in csv.reader(f) if r[0] in os.environ['IFVG_ACCOUNTS'].split(';')], 'NT8')
+            rows = [r for r in csv.reader(f,strict=True) if r and r[0] in names]
+            yield from closed(rows, 'NT8')
     if os.getenv('IFVG_MT5'):
         yield from closed(list(mt_rows()), 'MT5')
 
 
+class Client:
+    def __init__(self, url, key):
+        if not re.fullmatch(r'https://[a-z0-9]+\.supabase\.co',url):
+            raise ValueError('Project URL')
+        self.url, self.key = url, key
+        self.token = os.getenv('IFVG_JWT')
+        self.refresh = None
+        self.expires = 0
+
+    def post(self, path, body, auth=False):
+        headers = {'apikey':self.key, 'Content-Type':'application/json'}
+        if not auth:
+            if self.refresh and time.time() >= self.expires:
+                self.login('refresh_token', {'refresh_token':self.refresh})
+            headers['Authorization'] = 'Bearer '+self.token
+            headers['Prefer'] = 'resolution=ignore-duplicates,return=minimal'
+        req = Request(self.url+path,json.dumps(body).encode(),headers)
+        with urlopen(req,timeout=15) as result:
+            if auth:
+                return json.load(result)
+
+    def login(self, grant, fields):
+        session = self.post('/auth/v1/token?grant_type='+grant,fields,True)
+        self.token = session['access_token']
+        self.refresh = session['refresh_token']
+        self.expires = time.time()+session['expires_in']-90
+
+
+def cycle(client, folder, sent):
+    names = connected(folder)
+    batch = [r for r in poll(folder,names) if r['source_key'] not in sent]
+    for i in range(0,len(batch),200):
+        part = batch[i:i+200]
+        client.post('/rest/v1/ifvg_inbox',part)
+        sent.update(r['source_key'] for r in part)
+    client.post('/rest/v1/rpc/ifvg_ping',{'connected':names})
+    return len(names),len(batch)
+
+
 def run():
-    url = os.environ['IFVG_URL']
-    if not re.fullmatch(r'https://[a-z0-9]+\.supabase\.co',url):
-        raise ValueError('Project URL')
+    from getpass import getpass
+    folder = Path(os.environ['LOCALAPPDATA'])/'IFVG'
+    client = Client(os.environ['IFVG_URL'],os.environ['IFVG_PUBLIC_KEY'])
+    if not client.token:
+        client.login('password',{'email':input('Journal E-Mail: ').strip(),
+                                 'password':getpass('Journal-Passwort: ')})
     sent = set()
     while True:
         try:
-            batch = [r for r in poll() if r['source_key'] not in sent]
-            for i in range(0,len(batch),200):
-                part = batch[i:i+200]
-                headers = {'apikey':os.environ['IFVG_PUBLIC_KEY'],'Authorization':'Bearer '+os.environ['IFVG_JWT'],
-                           'Content-Type':'application/json','Prefer':'resolution=ignore-duplicates,return=minimal'}
-                with urlopen(Request(url+'/rest/v1/ifvg_inbox',json.dumps(part).encode(),headers),timeout=15):
-                    sent.update(r['source_key'] for r in part)
+            print('NT-Konten / gesendete Paare:',cycle(client,folder,sent))
         except Exception as exc:
-            print('Sync paused',type(exc).__name__,getattr(exc,'code',''))
+            print('Sync pausiert',type(exc).__name__,getattr(exc,'code',''))
         time.sleep(60)
 
 

@@ -95,9 +95,10 @@
   }
   function ninjaRows(parsed,map,targets,existing,gross){
     const trades=[],errors=[],duplicates=[],seen=new Set(existing.map(fingerprint));
-    const signature=t=>JSON.stringify([t.accountId,t.market,t.direction,t.quantity,t.entry,t.exit,t.entryAt,t.exitAt]);
-    const anonymous=new Set(), identified=new Set();
+    const signature=t=>JSON.stringify([t.accountId,t.market,t.direction,t.quantity,t.entry,t.exit,t.entryAt?.slice(0,19),t.exitAt?.slice(0,19)]);
+    const anonymous=new Set(), identified=new Set(), sourceKeys=new Set();
     function remember(t){
+      if(t.sourceTradeId?.startsWith('NT8:'))sourceKeys.add(t.externalId);
       if(t.entryAt)(t.sourceTradeId?identified:anonymous).add(signature(t));
     }
     existing.forEach(remember);
@@ -129,7 +130,7 @@
         const t={...values,feeDetails,sourceTradeId:get('sourceId'),accountId,market,direction,entryAt,exitAt,externalId,fees,sourceAccount:get('account'),
           date:exitAt.slice(0,10),time:exitAt.slice(11,16),pnl:values.pnl-(gross?fees:0),setup:get('sourceId').startsWith('MT5:')?'MT5':'NinjaTrader',note:'',risk:null};
         const key=fingerprint(t);
-        if(seen.has(key)||anonymous.has(signature(t))||(!t.sourceTradeId&&identified.has(signature(t))))duplicates.push(i+2);
+        if(seen.has(key)||sourceKeys.has(externalId)||(t.sourceTradeId&&anonymous.has(signature(t)))||(!t.sourceTradeId&&identified.has(signature(t))))duplicates.push(i+2);
         else {remember(t);seen.add(key);trades.push(t)}
       }catch(e){errors.push({row:i+2,message:e.message})}
     });

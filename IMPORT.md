@@ -8,14 +8,46 @@ Unterstützt werden abgeschlossene Long/Short-Zeilen mit Instrument, Qty, Entry/
 
 Schlüssel je Zielkonto über Quellkonto und Trade ID, sonst Ausführungszeiten, Preise, Menge, Richtung und Markt. Laufende Trade-Nummern sind instabil. Identische Zeilen ohne ID fallen zusammen. Abweichende Zeitpräzision, Änderungen des Zielkontos, unterschiedliche Aggregation und manuell erfasste Trades können Doppelungen verursachen. Pro Konto vorzugsweise nur einen Importweg nutzen.
 
-## Optionale Windows-Brücke (experimentell)
+## Windows-Anleitung für NinjaTrader 8 und Tradovate (Testversion)
 
-1. Zunächst Testprojekt und Simulation verwenden. bridge/inbox.sql einmal manuell im eigenen Supabase-Projekt prüfen und ausführen. Neue Tabelle mit RLS, nur Lesen und Einfügen eigener Zeilen. Zwei Testnutzer gegeneinander prüfen (fremde SELECT leer, INSERT mit fremder user_id abgelehnt). Kein Zugriff auf das Journal durch den Adaptercode. Der Nutzer-JWT hat jedoch die normalen Benutzerrechte. Schlüssel nur lokal im Prozess setzen, keine Service-Rolle.
-2. IFVG_URL auf https://PROJEKTREF.supabase.co setzen (Ref in Kleinbuchstaben), IFVG_PUBLIC_KEY auf Publishable Key, IFVG_JWT auf kurzlebiges Supabase-Zugriffstoken des Journalbenutzers. Bei Ablauf neues Token setzen und Prozess neu starten. Keine automatische Anmeldung. Nicht auf gemeinsam genutzten PCs einsetzen. Supabase-Kontingent beobachten, keine kostenpflichtigen Dienste erforderlich.
-3. NT8 optional. IFVG_ACCOUNTS als Windows-Benutzervariable mit beiden exakten Kontonamen durch Semikolon getrennt setzen. JournalReader.cs in Dokumente/NinjaTrader 8/bin/Custom/AddOns einfügen, im NinjaScript Editor kompilieren, NT neu starten, Konten verbinden und bei später Verbindung Add-on neu laden. Erfasst beim Start verfügbare und neue Executions mit Order und ID. Lokale Klartextdatei %LOCALAPPDATA%/IFVG/fills.csv schützen. Vorhandene offene Positionen ohne Einstiegshistorie verfälschen FIFO. Nur ab flachem Bestand mit vollständiger Historie starten. Gebühren und PointValue gegenprüfen. Korrekturen und Stornos werden nicht nachgetragen.
-4. MT5 optional. Windows Python mit kostenlosem Paket MetaTrader5, angemeldetes Terminal und IFVG_MT5 im Format MT5:Server:Login. Ein aktives Konto pro Lauf, für weitere Konten Terminal und Variable wechseln. Historie in UTC, Zuordnung nach Position, Volumen in Lots. Teilabschlüsse anteilig, komplexe Umkehrungen, separate Gebührenbuchungen und nachträgliche Korrekturen manuell prüfen.
-5. python bridge/sync.py starten. Alle 60 Sekunden werden geschlossene FIFO-Paare in den Eingang geschrieben. Kein Orderaufruf. Wiederholungen ignoriert der Primärschlüssel. Im CSV-Dialog Sync-Eingang laden, Netto belassen, Zielkonten prüfen und bestätigen. Die Anzeige ist auf die ersten 5000 sortierten Paare begrenzt. Keine automatische Löschung, kein unbeaufsichtigtes Einbuchen. Zur Deaktivierung Prozess stoppen und Add-on entfernen.
-6. TradingView nur über dieselbe Brokerverbindung. Einen bereits abgeschlossenen Trade nach Konto, Zeit, Preis und Menge in NT Executions, lokaler Datei und Eingang vergleichen. Fehlt die Ausführung in NT, kann das Add-on sie nicht abrufen. FundedNext-Verfügbarkeit hängt von Anbieter und Verbindung ab.
+Der Entwurf ist nicht auf main. Für den Test die App aus demselben Branch nutzen. Keine Installation oder Migration erfolgt automatisch. Erst die Simulation und ein getrenntes Supabase-Testprojekt verwenden. Vor Änderungen Journal und Datenbank sichern.
+
+### 1. Eingang einrichten
+
+1. Auf GitHub den Branch feature/ninjatrader-import auswählen, über Code → Download ZIP laden und lokal entpacken. Den Ordner bridge öffnen.
+2. Im SQL Editor des eigenen Testprojekts zuerst inbox.sql, dann status.sql jeweils einmal ausführen. Bei schon vorhandenem Eingang nur status.sql ausführen. Die Migration ergänzt Quittungen, Status und RLS. Das bestehende Journal wird dabei nicht geändert. Die Test-App muss mit diesem Projekt verbunden sein.
+3. Mit zwei Testbenutzern prüfen, dass fremde Zeilen weder gelesen noch bestätigt werden können und Einfügen mit fremder user_id scheitert. Anonyme Zugriffe müssen fehlschlagen. Nicht mit dem SQL-Editor als Admin auf RLS schließen.
+4. Projekt-URL und Publishable Key aus den Supabase-Projekteinstellungen bereithalten. Niemals einen Service- oder Secret-Key verwenden. Keine Zugangsdaten ins Repository schreiben. Free-Plan-Kontingente für Speicher, Requests und ausgehenden Traffic überwachen.
+
+### 2. Add-on installieren
+
+1. NinjaTrader schließen. JournalReader.cs nach Dokumente/NinjaTrader 8/bin/Custom/AddOns kopieren. Eine ältere gleichnamige Testversion vorher außerhalb von Custom sichern. Im NinjaScript Editor mit F5 kompilieren und NT neu starten. Bei Fehlern den Auto-Import ausgeschaltet lassen.
+2. Beide Tradovate-Konten verbinden. Die Erkennung verwendet das im Beispiel sichtbare Präfix FNFT. Nur genau zwei verbundene passende Konten werden automatisch ausgewählt. Bei abweichenden Namen, für ein Simulationskonto oder zur expliziten Einschränkung unter Windows → Umgebungsvariablen für dieses Benutzerkonto die Variable IFVG_ACCOUNTS setzen. Wert z. B. Sim101 oder zwei exakte Namen durch Semikolon ohne Leerzeichen getrennt. Danach NinjaTrader und PowerShell neu starten.
+3. Im Explorer %LOCALAPPDATA%/IFVG öffnen. connected.txt muss nach spätestens zwei Scanzyklen die gewünschten Namen enthalten. Erst dann die Brücke starten. Die lokale fills.csv enthält vertrauliche Ausführungen in Klartext. Ordner vor fremdem Zugriff schützen. Bei gemeinsam genutzten PCs oder wechselnden Journalbesitzern getrennte Windows-Profile verwenden.
+
+### 3. Lokale Brücke starten
+
+1. Python 3 installieren. NT8 benötigt nur die Standardbibliothek. In PowerShell im entpackten Ordner bridge mit .\Start.ps1 starten. Falls Skripte gesperrt sind, direkt in PowerShell ausführen:
+
+       $env:IFVG_URL = Read-Host 'Projekt-URL ohne abschliessenden Schraegstrich'
+       $env:IFVG_PUBLIC_KEY = Read-Host 'Publishable Key'
+       py -3 sync.py
+
+2. Nur die geprüfte URL des eigenen Projekts verwenden. E-Mail und Passwort des Journal-Testbenutzers im lokalen Terminal eingeben. Keine Broker-Zugangsdaten. Die Supabase-Sitzung wird im Arbeitsspeicher erneuert. Sie besitzt die normalen Benutzerrechte. Bei widerrufener Sitzung neu starten. Optional gesetztes IFVG_JWT hat Vorrang und läuft ohne Erneuerung ab. Das Verfahren setzt E-Mail/Passwort-Login ohne zusätzlichen MFA-Schritt voraus.
+3. Terminal geöffnet lassen. Die erste Zahl ist die Anzahl verbundener NT-Konten, die zweite die Anzahl an Supabase gesendeter Paare einschließlich möglicher Wiederholungen. Bei Fehlern nach 60 Sekunden erneuter Versuch. Zum Stoppen Strg+C. Das Add-on protokolliert weiter, bis es in NinjaTrader entfernt wird.
+
+### 4. Prüfen und aktivieren
+
+1. Im Journal anmelden. Trade-Historie → NinjaTrader → Status abrufen. Eine frische Meldung bestätigt nur den Kontakt der Brücke zu Supabase und die vom Add-on gemeldeten Konten. Nach 90 Sekunden ohne lokale Meldung gelten die Konten als getrennt, nach 150 Sekunden ohne Ping die Brücke als veraltet.
+2. Vor der Aktivierung über CSV importieren → Sync-Eingang laden → Vorschau prüfen. Einen vorhandenen abgeschlossenen TradingView-Trade je Konto anhand von Instrument, Menge, Richtung, Preisen, Zeit und Gebühren gegen Tradovate, NT Executions und den Eingang prüfen. Dafür keine Order auslösen. Fehlt ein Trade bereits in NT, kann die Brücke ihn nicht nachladen. Es gibt keine direkte Tradovate-API.
+3. Vorschau schließen. Für jedes Quellkonto ein separates Journal-Ziel wählen. Auf einem Gerät Auto-Import aktivieren und bestätigen. Das übernimmt auch ältere offene Eingänge. Alle 60 Sekunden verarbeitet die sichtbare App bis zu 100 Paare je Konto. Eine geschlossene PWA holt erst nach erneutem Öffnen nach. Die Zuordnung liegt pro Journalbenutzer im lokalen Browserspeicher. Auto-Import stoppen pausiert die Übernahme auf dem Gerät. Für einen vollständigen Stopp auch das Terminal beenden und das Add-on entfernen.
+4. Nach erfolgreicher Journalsicherung quittiert die App die Eingänge. Der manuelle Dialog zeigt weiterhin bis zu 5000 archivierte Einträge. Keine automatische Löschung. Die letzte Übertragung ist der letzte erfolgreiche Brückenlauf, keine Garantie für Vollständigkeit des Journals.
+
+### Grenzen und MT5
+
+Alle 30 Sekunden scannt das Add-on die in NT vorhandenen Ausführungen mit Order und ID. Lokale Ausfälle können aus diesem Bestand nachgeholt werden. Keine garantierte Brokerhistorie. Nur mit vollständiger Historie ab flacher Position starten. FIFO paart je Konto und Instrument. PointValue und Commission aus NT prüfen, insbesondere die im CSV separat enthaltenen Börsengebühren. Keine automatische Schätzung fehlender Gebühren, MAE oder MFE. Korrekturen und Stornos werden nicht nachgetragen. Unterschiedliche Zeitzonen, Aggregation von Teilausführungen oder abweichende Preise können den CSV-Abgleich verhindern. Bei CSV ohne ID und Feed mit ID wird auf Sekunden abgeglichen. Identische Paare in derselben Sekunde sind dabei nicht sicher unterscheidbar.
+
+MT5 bleibt optional über das kostenlose Paket MetaTrader5 und IFVG_MT5 im Format MT5:Server:Login verfügbar. Ein aktives Konto pro Lauf, Historie in UTC, Position und Lots beachten. MT5 manuell über den Sync-Eingang prüfen. Teilabschlüsse anteilig, komplexe Umkehrungen, separate Gebührenbuchungen und nachträgliche Korrekturen manuell prüfen.
 
 ## Bilder und Auswertung
 
@@ -23,4 +55,4 @@ Trade bearbeiten, Bild wählen oder auf das Dateifeld ziehen. Speichern erzeugt 
 
 Live-Kennzahlen folgen dem Historienfilter. Backtesting bleibt in IndexedDB, MAE/MFE freiwillig in R, exakte Kombination je Strategie und markierten Kriterien. Kleine Gruppen vorsichtig interpretieren.
 
-Tests mit node --test ninja.test.cjs und python -m unittest discover bridge. NT8-Kompilierung, reale Brokerdaten, RLS, OCR, volle PWA und Geräte-Sync vor produktivem Einsatz separat abnehmen.
+Tests mit node --test ninja.test.cjs bridge/feed.test.cjs und python -m unittest discover bridge. NT8-Kompilierung, reale Brokerdaten, RLS, OCR, volle PWA und Geräte-Sync vor produktivem Einsatz separat abnehmen.

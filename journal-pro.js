@@ -30,6 +30,10 @@ function openTradeDetail(id){const t=data.trades.find(t=>t.id===id);if(!t)return
 function currentFilters(){return {search:proValue('tradeSearch'),account:proValue('filterAccount'),from:proValue('filterFrom'),to:proValue('filterTo'),market:proValue('filterMarket'),session:proValue('filterSession'),setup:proValue('filterSetup')};}
 function fillFilter(id,values,label){const el=proGet(id),selected=el.value;el.innerHTML=`<option value="">${label}</option>`+values.map(x=>`<option value="${esc(x.value??x)}">${esc(x.label??x)}</option>`).join('');el.value=selected;}
 function renderProTrades(){
+  if(feedOwner!==data.ownerId){
+    feedOwner=data.ownerId;
+    resetFeed();
+  }
   fillFilter('filterAccount',data.accounts.map(a=>({value:a.id,label:a.name})),'Alle Konten');fillFilter('filterMarket',[...new Set(data.trades.map(t=>t.market))].sort(),'Alle Märkte');fillFilter('filterSession',[...new Set(data.trades.map(t=>t.session).filter(Boolean))].sort(),'Alle Sessions');fillFilter('filterSetup',[...new Set(data.trades.map(t=>t.setup||'IFVG'))].sort(),'Alle Setups');
   const rows=F.filter(data.trades,currentFilters()),pages=Math.max(1,Math.ceil(rows.length/50));tradePage=Math.min(tradePage,pages-1);const page=rows.slice(tradePage*50,(tradePage+1)*50),m=F.metrics(rows);
   proGet('tradeInfo').textContent=rows.length+' / '+data.trades.length+' Trades';proGet('filterSummary').textContent=money(m.pnl)+' · '+Math.round(m.winrate)+'% Winrate';
@@ -80,7 +84,7 @@ let goalContext=null,payoutContext=null,weeklyContext=null;
 function openGoalDialog(id){const a=data.accounts.find(a=>a.id===id);if(!a)return;goalContext={id,owner:data.ownerId,base:{profitTarget:0,requiredDays:0,qualifyingDayTarget:0,maxDrawdown:0,cycleStart:'',...J.clone(a)}};for(const [el,key] of [['goalProfit','profitTarget'],['goalDays','requiredDays'],['goalDayProfit','qualifyingDayTarget'],['goalDrawdown','maxDrawdown'],['goalStart','cycleStart']])proGet(el).value=a[key]??(key==='cycleStart'?'':0);proGet('goalDialog').showModal();}
 function openPayoutDialog(id){payoutContext={id,owner:data.ownerId};proGet('payoutForm').reset();proGet('payoutDate').value=iso();proGet('payoutDialog').showModal();}
 async function removePayout(accountId,id){const owner=data.ownerId;if(!await confirmAction('Diese dokumentierte Auszahlung entfernen?',{title:'Auszahlung entfernen?',label:'Entfernen',danger:true})||owner!==data.ownerId)return;const a=data.accounts.find(a=>a.id===accountId);if(!a?.payouts?.[id])return;delete a.payouts[id];a.updated_at=new Date().toISOString();if(save()!==false)savedToast('Auszahlung entfernt.');renderAccounts();}
-function resetProState(){resetPeriodProfile();if(typeof resetAdvisor==='function')resetAdvisor();resetDailyEditor();window.dashboardAccountId='';proGet('dashboardAccount').value='';window.selectedCalendarDate=null;window.calendarAccountId='';window.statsAccountId='';proGet('statsAccount').value='';proGet('dayDetail').innerHTML='';editingTrade=null;detailTrade=null;csvDraft=null;goalContext=null;payoutContext=null;weeklyContext=null;coachEpoch++;coachLists={outgoing:[],incoming:[]};const c=proGet('coachContent');if(c)c.innerHTML='';proGet('zoomImage').removeAttribute?.('src');for(const id of ['tradeDetailBody','receivedTradeBody','csvMapping','csvPreview']){const e=proGet(id);if(e)e.innerHTML='';}for(const id of ['shareForm','csvForm','goalForm','payoutForm'])proGet(id)?.reset();proGet('tradeHeading').textContent='Trade erfassen';proGet('cancelTradeEdit').hidden=true;proGet('removeTradeImage').hidden=true;for(const id of ['weekDate','weekReflection','weekFocus'])proGet(id).value='';document.querySelectorAll('#tradeFilters input,#tradeFilters select').forEach(e=>e.value='');tradePage=0;}
+function resetProState(){resetFeed();resetPeriodProfile();if(typeof resetAdvisor==='function')resetAdvisor();resetDailyEditor();window.dashboardAccountId='';proGet('dashboardAccount').value='';window.selectedCalendarDate=null;window.calendarAccountId='';window.statsAccountId='';proGet('statsAccount').value='';proGet('dayDetail').innerHTML='';editingTrade=null;detailTrade=null;csvDraft=null;goalContext=null;payoutContext=null;weeklyContext=null;coachEpoch++;coachLists={outgoing:[],incoming:[]};const c=proGet('coachContent');if(c)c.innerHTML='';proGet('zoomImage').removeAttribute?.('src');for(const id of ['tradeDetailBody','receivedTradeBody','csvMapping','csvPreview']){const e=proGet(id);if(e)e.innerHTML='';}for(const id of ['shareForm','csvForm','goalForm','payoutForm'])proGet(id)?.reset();proGet('tradeHeading').textContent='Trade erfassen';proGet('cancelTradeEdit').hidden=true;proGet('removeTradeImage').hidden=true;for(const id of ['weekDate','weekReflection','weekFocus'])proGet(id).value='';document.querySelectorAll('#tradeFilters input,#tradeFilters select').forEach(e=>e.value='');tradePage=0;}
 async function refreshCoach(){const owner=cloudUser?.id,epoch=++coachEpoch;if(!owner){proGet('coachContent').innerHTML='<div class="empty">Bitte anmelden, um Freigaben zu verwalten.</div>';return;}proGet('coachContent').innerHTML='<p class="small">Freigaben werden geladen …</p>';try{const r=await sb.rpc('coach_share_list');if(owner!==cloudUser?.id||epoch!==coachEpoch)return;if(r.error)throw r.error;coachLists=r.data;proGet('coachContent').innerHTML=`<h3>Von dir freigegeben</h3>${coachLists.outgoing.length?coachLists.outgoing.map(s=>`<div class="session"><span>${esc(s.recipient_email)}<br><span class="small">${esc(s.trade_date||'Trade entfernt')} · ${esc(s.market||'')} · ${s.include_notes?'Notizen freigegeben':'Ohne Notizen'}</span></span><button class="btn danger" onclick="revokeCoachShare('${s.id}')">Widerrufen</button></div>`).join(''):'<p class="small">Keine aktiven Freigaben.</p>'}<h3>Für dich freigegeben</h3>${coachLists.incoming.length?coachLists.incoming.map(s=>`<button class="review-trade" onclick="openReceivedTrade('${s.share_id}')"><span>${esc(s.owner_name||'Journal-Mitglied')}<br><span class="small">${esc(s.trade.date)} · ${esc(s.trade.market)}</span></span><b class="${cls(s.trade.pnl)}">${money(s.trade.pnl)}</b></button>`).join(''):'<p class="small">Noch keine Trades für dich freigegeben.</p>'}`;}catch(e){if(owner===cloudUser?.id&&epoch===coachEpoch)proGet('coachContent').innerHTML=`<p class="form-error">${esc(e.message)}</p>`;}}
 function openShareDialog(){if(!detailTrade||detailTrade.owner!==data.ownerId)return;if(!cloudUser)return toast('Bitte anmelden, um diesen Trade freizugeben.','info');proGet('tradeDetailDialog').close();proGet('shareForm').reset();proGet('shareError').hidden=true;proGet('shareDialog').showModal();}
 async function revokeCoachShare(id){const owner=cloudUser?.id;if(!await confirmAction('Der Coach kann diesen Trade danach nicht mehr über die App abrufen.',{title:'Freigabe widerrufen?',label:'Widerrufen',danger:true})||owner!==cloudUser?.id)return;try{const r=await sb.rpc('coach_share_revoke',{share_id:id});if(owner!==cloudUser?.id)return;if(r.error)throw r.error;if(!r.data)throw new Error('Freigabe nicht mehr vorhanden.');toast('Freigabe widerrufen.');refreshCoach();}catch(e){toast(e.message,'error');}}
@@ -100,7 +104,7 @@ async function loadInbox(){
   const owner=data.ownerId;
   try{
     if(!sb||!owner||cloudUser?.id!==owner)throw Error('Bitte anmelden.');
-    const rows=[['Account','Instrument','Market pos.','Qty','Entry price','Exit price','Entry time','Exit time','Profit','Commission','Trade ID']];
+    const rows=[feedHeaders];
     for(let start=0;start<5000;start+=500){
       const response=await sb.from('ifvg_inbox').select('trade').eq('user_id',owner).order('source_key').range(start,start+499);
       if(response.error)throw response.error;
@@ -117,3 +121,130 @@ async function loadInbox(){
     await readCSV();
   }catch(e){csvError(e.message)}
 }
+
+// Device-local opt-in. The bridge never writes to the journal document directly.
+const feedKey=owner=>'ifvg.nt8.v1.'+owner;
+let feedBusy=false, feedRevision=0, feedOwner;
+function feedConfig(owner){
+  return new Map(JSON.parse(localStorage.getItem(feedKey(owner))||'[]'));
+}
+function feedStatus(message){
+  proGet('ntStatus').textContent=message;
+}
+function resetFeed(){
+  feedRevision++;
+  if(!proGet('ntStatus'))return;
+  proGet('ntAccounts').replaceChildren();
+  feedStatus('Status abrufen und Konten prüfen.');
+}
+function configureFeed(names,targets,owner){
+  const area=proGet('ntAccounts');
+  area.replaceChildren();
+  if(!names.length)return;
+  const inputs=names.map(name=>{
+    const label=document.createElement('label'),select=document.createElement('select');
+    label.textContent=name;
+    select.add(new Option('Kein Auto-Import',''));
+    data.accounts.forEach(a=>select.add(new Option(a.name,a.id)));
+    select.value=targets.get(name)||'';
+    label.append(select);
+    area.append(label);
+    return select;
+  });
+  const button=document.createElement('button');
+  button.className='btn secondary';
+  button.textContent='Auto-Import auf diesem Gerät aktivieren';
+  button.onclick=()=>{
+    if(owner!==cloudUser?.id||owner!==data.ownerId||feedBusy)return;
+    const pairs=names.map((name,i)=>[name,inputs[i].value]).filter(p=>p[1]);
+    if(!pairs.length||pairs.length!==new Set(pairs.map(p=>p[1])).size)
+      return feedStatus('Bitte getrennte Zielkonten wählen.');
+    if(!confirm('Alle verfügbaren und künftigen NT8-Abschlüsse der ausgewählten Konten übernehmen? Gebühren und Historie vorher prüfen.'))return;
+    localStorage.setItem(feedKey(owner),JSON.stringify(pairs));
+    feedRevision++;
+    syncFeed(true);
+  };
+  area.append(button);
+}
+async function syncFeed(manual=false){
+  if(feedBusy||document.hidden)return;
+  const owner=cloudUser?.id,epoch=cloudEpoch,revision=feedRevision;
+  if(!owner||owner!==data.ownerId||!sb){
+    if(manual)feedStatus('Bitte im Journal anmelden.');
+    return;
+  }
+  const active=()=>owner===cloudUser?.id&&owner===data.ownerId&&epoch===cloudEpoch&&revision===feedRevision;
+  feedBusy=true;
+  try{
+    const targets=feedConfig(owner);
+    if(!manual&&!targets.size)return;
+    const status=await sb.from('ifvg_status').select('accounts,last_sync').eq('user_id',owner).maybeSingle();
+    if(!active())return;
+    if(status.error)throw status.error;
+    const last=status.data;
+    const fresh=last&&Date.now()-Date.parse(last.last_sync)<150000;
+    const names=fresh?last.accounts:[];
+    const info=(fresh?'Brücke aktiv · '+names.length+' NT-Konten gemeldet':'Keine aktuelle Verbindung')+
+      (last?' · Letzte Übertragung '+new Date(last.last_sync).toLocaleString('de-DE'):'');
+    if(manual)configureFeed(names,targets,owner);
+    feedStatus(info+' · Auto-Import '+(targets.size?'aktiv':'aus'));
+    if(!targets.size||proGet('csvDialog').open)return;
+    let count=0;
+    for(const [name,id] of targets){
+      const result=await sb.from('ifvg_inbox').select('receipt,trade').eq('user_id',owner)
+        .is('accepted_at',null).eq('trade->>0',name).like('trade->>10','NT8:%').order('receipt').limit(100);
+      if(!active())return;
+      if(result.error)throw result.error;
+      if(!result.data.length)continue;
+      if(!await syncRoundTrip(false)||!active()||proGet('csvDialog').open)return;
+      if(!data.accounts.some(a=>a.id===id))return feedStatus('Zielkonto fehlt. Zuordnung prüfen.');
+      const parsed={headers:feedHeaders,rows:result.data.map(x=>x.trade)};
+      const batch=F.ninjaRows(parsed,F.ninjaMap(feedHeaders),targets,data.trades,false);
+      if(batch.errors.length)return feedStatus('Fehler im Eingang. Bitte CSV-Vorschau prüfen.');
+      const receipts=new Map(result.data.map(x=>[x.trade[10],x.receipt]));
+      if(receipts.size!==result.data.length||parsed.rows.some(r=>r[0]!==name||!r[10].startsWith('NT8:')))
+        throw Error('Eingang inkonsistent');
+      const now=new Date().toISOString();
+      const additions=batch.trades.map(t=>({...t,id:receipts.get(t.sourceTradeId),ownerId:owner,
+        session:session(t.time),created_at:now,updated_at:now,liquidity:[],structure:[],ifvg:[],confirmation:[]}));
+      if(additions.some(t=>data.trades.some(old=>old.id===t.id)))return feedStatus('Importkonflikt. Konto prüfen.');
+      if(additions.length){
+        data.trades.push(...additions);
+        save();
+        count+=additions.length;
+        if(!await syncRoundTrip(false)||!active())return;
+      }
+      // Only acknowledge rows that are also present in the confirmed cloud copy.
+      const base=cloudCache.base;
+      if(!base.accounts.some(a=>a.id===id))return;
+      const verified=F.ninjaRows(parsed,F.ninjaMap(feedHeaders),targets,base.trades,false);
+      if(verified.duplicates.length!==parsed.rows.length)return;
+      const ack=await sb.from('ifvg_inbox').update({accepted_at:now}).eq('user_id',owner)
+        .in('receipt',[...receipts.values()]).is('accepted_at',null);
+      if(!active())return;
+      if(ack.error)throw ack.error;
+    }
+    feedStatus(info+' · Auto-Import aktiv · '+count+' neu');
+  }catch(e){
+    if(active())feedStatus('Abgleich fehlgeschlagen. Verbindung, Anmeldung und status.sql prüfen.');
+  }finally{feedBusy=false}
+}
+const feedHeaders=['Account','Instrument','Market pos.','Qty','Entry price','Exit price','Entry time','Exit time','Profit','Commission','Trade ID'];
+document.addEventListener('DOMContentLoaded',()=>{
+  const panel=document.createElement('details');
+  panel.innerHTML='<summary>NinjaTrader · Verbindung und Auto-Import</summary><p class="small" role="status" id="ntStatus">Status abrufen und Konten prüfen.</p><button class="btn secondary" id="ntCheck">Status abrufen</button> <button class="btn ghost" id="ntStop">Auto-Import stoppen</button><div class="formgrid" id="ntAccounts"></div>';
+  proGet('tradeFilters').before(panel);
+  proGet('ntCheck').onclick=()=>syncFeed(true);
+  proGet('ntStop').onclick=()=>{
+    localStorage.removeItem(feedKey(data.ownerId));
+    resetFeed();
+    feedStatus('Auto-Import auf diesem Gerät aus.');
+  };
+  if(typeof sb!=='undefined'&&sb)sb.auth.onAuthStateChange(event=>{
+    if(event==='SIGNED_OUT')resetFeed();
+  });
+  panel.ontoggle=()=>{if(panel.open)syncFeed(true)};
+  setInterval(()=>syncFeed(),60000);
+  document.addEventListener('visibilitychange',()=>syncFeed());
+  window.addEventListener('storage',e=>{if(e.key===feedKey(data.ownerId))resetFeed()});
+});

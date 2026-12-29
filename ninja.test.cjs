@@ -27,3 +27,5 @@ assert.deepEqual([trade.date,trade.fees,trade.pnl],['2025-01-09',4.25,-54.25])
 assert.equal(readDetailed(true).trades[0].pnl,-58.5)
 detailed.rows[0][detailMap.exchange]='?'
 assert.equal(readDetailed(false).errors.length,1)
+const fractional=F.csv([header,line.replace('58:02','58:02.123'),line.replace('58:02','58:02.456')].join('\n'))
+assert.equal(F.ninjaRows(fractional,map,new Map([['A','1']]),[],false).trades.length,2)
