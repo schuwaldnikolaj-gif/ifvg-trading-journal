@@ -155,7 +155,7 @@ function configureFeed(names,targets,owner){
   button.className='btn secondary';
   button.textContent='Auto-Import auf diesem Gerät aktivieren';
   button.onclick=()=>{
-    if(owner!==cloudUser?.id||owner!==data.ownerId||feedBusy)return;
+    if((!globalThis.ifvgLocal&&owner!==cloudUser?.id)||owner!==data.ownerId||feedBusy)return;
     const pairs=names.map((name,i)=>[name,inputs[i].value]).filter(p=>p[1]);
     if(!pairs.length||pairs.length!==new Set(pairs.map(p=>p[1])).size)
       return feedStatus('Bitte getrennte Zielkonten wählen.');
@@ -168,6 +168,7 @@ function configureFeed(names,targets,owner){
 }
 async function syncFeed(manual=false){
   if(feedBusy||document.hidden)return;
+  if(globalThis.ifvgLocal)return globalThis.ifvgLocal.sync(manual);
   const owner=cloudUser?.id,epoch=cloudEpoch,revision=feedRevision;
   if(!owner||owner!==data.ownerId||!sb){
     if(manual)feedStatus('Bitte im Journal anmelden.');

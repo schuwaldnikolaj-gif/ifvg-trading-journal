@@ -80,13 +80,13 @@ def connected(folder):
     return []
 
 
-def poll(folder, names):
+def poll(folder, names, include_mt=True):
     path = folder/'fills.csv'
     if path.exists() and names:
         with path.open(encoding='utf-8-sig',newline='') as f:
             rows = [r for r in csv.reader(f,strict=True) if r and r[0] in names]
             yield from closed(rows, 'NT8')
-    if os.getenv('IFVG_MT5'):
+    if include_mt and os.getenv('IFVG_MT5'):
         yield from closed(list(mt_rows()), 'MT5')
 
 

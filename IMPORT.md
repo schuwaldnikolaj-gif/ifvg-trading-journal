@@ -1,3 +1,16 @@
+## Empfohlen für einen Windows-PC · Journal-Lokal.cmd
+
+1. Im bisherigen Journal unter Einstellungen → Backup exportieren die JSON-Datei sichern. Backtesting Lab separat exportieren. Die alte App anschließend schließen, damit deren Cloud-Abgleich pausiert. Alte Dateien aufbewahren.
+2. Aktuelles ZIP des Entwicklungszweigs vollständig in einen lokalen Ordner außerhalb von OneDrive entpacken. Das schon installierte JournalReader-Add-on kann bleiben. Keine SQL-Datei ausführen. Start.ps1 und sync.py bleiben geschlossen. Einen eventuell laufenden Cloud-Prozess mit Strg+C beenden.
+3. Journal-Lokal.cmd im Hauptordner doppelklicken. Python 3 öffnet die App unter http://127.0.0.1:8765/ im Browser. Das schwarze Fenster offen lassen. Bei belegtem Port keine zweite Instanz starten. Nur die Seite mit Titel „IFVG · Lokal“ verwenden.
+4. Im leeren lokalen Journal Einstellungen → Backup importieren auswählen. Der Import ersetzt den lokalen Stand. Konten, Summen, Screenshots und Trades nach Neuladen prüfen. Das Backtesting-Backup separat im Lab einlesen. Nur ein Browserprofil und ein Fenster verwenden.
+5. Mit verbundenem NinjaTrader unter Trade-Historie → NinjaTrader → Status abrufen beide Konten prüfen. Erst nach Abgleich der verfügbaren Historie und Gebühren getrennte Zielkonten wählen und Auto-Import bestätigen. Auch ältere Abschlüsse werden verarbeitet. Bei abweichenden Teilausführungen oder unvollständiger Historie kann es zu Differenzen kommen. Bei Unsicherheit nur die CSV-Vorschau verwenden. Der lokale Import liest bei sichtbarer Seite alle 60 Sekunden die Ausführungen. Auto-Import stoppen pausiert die Übernahme.
+6. Zum Beenden Journal-Tab schließen und Strg+C im schwarzen Fenster drücken. Zum nächsten Start Journal-Lokal.cmd verwenden. Keine Internetverbindung für das Journal erforderlich. Die Brokerverbindung benötigt weiterhin Internet.
+
+Das Journal wird unter %LOCALAPPDATA%/IFVG als journal.json.gz gespeichert. previous.json.gz enthält den vorherigen Stand ab dem zweiten Speichervorgang. Größenlimit 128 MiB vor Kompression. Bei Speicherfehlern sofort Backup exportieren. Die Dateien sind komprimiert und nicht verschlüsselt. Der Server lauscht nur auf dem PC, ohne Benutzeranmeldung. Nur auf einem vertrauenswürdigen Einzelplatzrechner nutzen. Regelmäßig separate JSON-Backups außerhalb des PCs sichern. Das Backtesting Lab bleibt im Browser (IndexedDB). Das Löschen der Browserdaten entfernt das Lab und die Zielzuordnung.
+
+Keine Übertragung zum Handy, Cloud-Anmeldung, Freigaben, externen KI-Dienste oder OCR-Modell-Downloads im lokalen Modus. Bestehende Cloud-Daten bleiben unverändert. Der nachfolgende Abschnitt zur Windows-Brücke mit Supabase ist ein separater optionaler Weg und für den lokalen Betrieb nicht erforderlich.
+
 # Import und Abnahme
 
 ## CSV
