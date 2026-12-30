@@ -21,10 +21,11 @@ function decodeCache(raw){
 function readCache(key){try{return decodeCache(localStorage.getItem(key));}catch{return null;}}
 function cloudConfirmed(){return !!cloudUser&&!!cloudCache&&J.equal(data,cloudCache.base);}
 function storageWarning(){return '<b>Gerätespeicher voll oder gesperrt.</b><br>Die letzte Änderung ist lokal nicht gesichert. '+(cloudUser?'Cloud-Sicherung wird versucht.':'Bitte jetzt ein Backup exportieren.')+' Bis zur Sicherung diese App geöffnet lassen.';}
-function guestData(){return readCache(KEY+':guest')?.document||J.empty();}
+function guestData(){if(globalThis.ifvgLocal)return globalThis.ifvgLocal.read();return readCache(KEY+':guest')?.document||J.empty();}
 function cloudMsg(msg,type='info'){const e=document.getElementById('authMsg');if(e)e.textContent=msg||'';if(msg)toast(msg,type);}
 function cloudStatus(html,ok=false){const e=document.getElementById('cloudStatus');if(e){e.innerHTML=html;e.dataset.synced=String(ok);e.setAttribute('role','status');}for(const id of ['cloudBadge','syncIndicator']){const b=document.getElementById(id);if(b){b.textContent=ok?(localCacheFailed?'CLOUD GESICHERT':'SYNCHRONISIERT'):localCacheFailed?'LOKAL UNGESICHERT':cloudUser?'SYNC AUSSTEHEND':'LOKAL';b.dataset.synced=String(ok);}}}
 function persistCache(){
+  if(globalThis.ifvgLocal)return globalThis.ifvgLocal.write();
   const record=cloudUser?{...cloudCache,document:J.clone(data)}:{document:J.clone(data)};
   try{localStorage.setItem(cloudUser?cacheKey(cloudUser.id):KEY+':guest',encodeCache(record));localCacheFailed=false;storageToast?.remove();storageToast=null;return true;}
   catch(e){const first=!localCacheFailed;localCacheFailed=true;cloudStatus(storageWarning());if(first)storageToast=toast(cloudUser?'Lokale Sicherung nicht möglich. Cloud-Sicherung läuft; App bitte geöffnet lassen.':'Gerätespeicher voll oder gesperrt. Bitte jetzt ein Backup exportieren.','error');return false;}
@@ -118,6 +119,7 @@ async function recoverLegacy(){
   const imported=J.normalize(legacy,cloudUser.id),conflicts=[];data=J.merge(J.empty(cloudUser.id),imported,data,'',conflicts);rememberConflicts(conflicts);const persisted=save();render();renderSettings();if(persisted!==false)savedToast('Frühere Daten übernommen.');
 }
 async function initCloud(){
+  if(globalThis.ifvgLocal)return globalThis.ifvgLocal.init();
   if(!sb){cloudStatus('<b>Offline-Modus.</b><br>Anmeldung nicht verfügbar. Bitte später neu laden.');return;}
   sb.auth.onAuthStateChange((event,session)=>{setTimeout(()=>{if(event==='SIGNED_OUT')clearUser();else if(session)onCloudLogin(session.user).catch(e=>cloudMsg(e.message));if(event==='PASSWORD_RECOVERY'){show('settings');document.getElementById('passwordRecovery').hidden=false;}},0);});
   try{const r=await sb.auth.getSession();if(r.error)throw r.error;if(r.data.session)await onCloudLogin(r.data.session.user);}catch(e){cloudMsg(e.message);}
