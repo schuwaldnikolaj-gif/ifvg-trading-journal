@@ -67,13 +67,17 @@ def snapshot(mt, expected=''):
         mt.shutdown()
 
 
+def module():
+    path = str(Path(os.environ['LOCALAPPDATA'])/'IFVG-MT5'/'packages')
+    if path not in sys.path:
+        sys.path.append(path)
+    try:
+        import MetaTrader5
+    except ImportError:
+        raise ValueError('Bitte MT5-einrichten.cmd ausführen und Journal neu starten.')
+    return MetaTrader5
+
+
 def read(expected):
     with lock:
-        path = str(Path(os.environ['LOCALAPPDATA'])/'IFVG-MT5'/'packages')
-        if path not in sys.path:
-            sys.path.append(path)
-        try:
-            import MetaTrader5
-        except ImportError:
-            raise ValueError('Bitte MT5-einrichten.cmd ausführen und Journal neu starten.')
-        return snapshot(MetaTrader5,expected)
+        return snapshot(module(),expected)

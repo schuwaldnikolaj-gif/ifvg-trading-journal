@@ -55,3 +55,8 @@
 #backtesting #btform h2{margin:0}
 #btDrop .btn{cursor:pointer}
 @media(max-width:500px){.btSwitch button{font-size:12px}}
+.visionBox{display:grid;gap:8px;max-width:100%;min-width:0;font-size:13px;overflow-wrap:anywhere}
+.visionBox textarea{display:block;margin:10px 0;padding:12px;border-radius:12px;background:var(--input);color:var(--ink);border:1px solid var(--line);line-height:1.55}
+#btThumbs figure:has(.visionBox){max-width:100%;min-width:0}
+#frameStatus{color:var(--accent-ink);font-weight:600}
+#frameStop:not(:disabled){color:var(--red);border-color:currentColor}

@@ -26,7 +26,7 @@ function zoomTradeImage(src){const safe=safeImage(src);if(!safe)return;proGet('z
 function executionInfo(t){
   return t.entryAt?esc(t.quantity+' × '+t.entryAt+' @ '+t.entry+' → '+t.exitAt+' @ '+t.exit+' · Gebühren '+t.fees+' · MAE/MFE/ETD '+[t.mae,t.mfe,t.etd].map(v=>v??'–').join('/')):'';
 }
-function openTradeDetail(id){const t=data.trades.find(t=>t.id===id);if(!t)return;detailTrade={id,owner:data.ownerId};proGet('tradeDetailTitle').textContent=t.market+' · '+t.date;proGet('tradeDetailBody').innerHTML=executionInfo(t)+tradeDetailsHTML(t);proGet('tradeDetailDialog').showModal();}
+function openTradeDetail(id){const t=data.trades.find(t=>t.id===id);if(!t)return;detailTrade={id,owner:data.ownerId};proGet('tradeDetailTitle').textContent=t.market+' · '+t.date;proGet('tradeDetailBody').innerHTML=executionInfo(t)+tradeDetailsHTML(t);globalThis.chartTools?.reviewTrade(proGet('tradeDetailBody'),t);proGet('tradeDetailDialog').showModal();}
 function currentFilters(){return {search:proValue('tradeSearch'),account:proValue('filterAccount'),from:proValue('filterFrom'),to:proValue('filterTo'),market:proValue('filterMarket'),session:proValue('filterSession'),setup:proValue('filterSetup')};}
 function fillFilter(id,values,label){const el=proGet(id),selected=el.value;el.innerHTML=`<option value="">${label}</option>`+values.map(x=>`<option value="${esc(x.value??x)}">${esc(x.label??x)}</option>`).join('');el.value=selected;}
 function renderProTrades(){

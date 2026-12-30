@@ -116,7 +116,16 @@ Replay.mount=function({form,section,criteria,owner,scope,status,rows}){
       const fig=document.createElement('figure'),im=new Image();
       im.src=shot.url;im.alt='Chart';fig.append(im,button('Entfernen',()=>{
         batch=batch.filter(x=>x!==shot);display();collect();
-      }));thumbs.append(fig);
+       }));
+      if(window.chartTools){
+        const run=chartTools.attach(fig,shot.url,text=>{
+          if(!batch.includes(shot))return false;
+          fields.notes.value=[fields.notes.value,text].filter(Boolean).join('\n');
+          $('btHint').textContent='Review in den Notizen. Bitte Session speichern.';
+        });
+        if(!shot.tried&&$('btAutoVision').checked&&batch.length===1){shot.tried=true;run.click()}
+      }
+      thumbs.append(fig);
     }
   }
   function collect(){
@@ -189,10 +198,27 @@ Replay.mount=function({form,section,criteria,owner,scope,status,rows}){
       if(!items.length)$('btHint').textContent='Noch keine Bilder im IFVG-Ordner.';
     }catch{$('btHint').textContent='Ordner nicht erreichbar.'}
   };
+  if(window.chartTools){
+    const opt=document.createElement('label');
+    opt.innerHTML='<input type="checkbox" id="btAutoVision"> Erstes neues Bild automatisch lokal analysieren · Ollama / gemma3:4b';
+    $('btDrop').after(opt);
+  }
   const presets=['OR + Volume Profile','IFVG + CISD','Liquidity Sweep + IFVG','Gamma + Volume Profile'];
   presets.forEach(name=>$('btPresets').append(button(name,()=>{fields.strategy.value=name})));
+  function existing(images){
+    if(!window.chartTools)return;
+    for(const url of images){
+      const fig=document.createElement('figure'),im=new Image();
+      im.src=url;im.alt='Gespeicherter Replay-Chart';fig.append(im);
+      chartTools.attach(fig,url,text=>{
+        fields.notes.value=[fields.notes.value,text].filter(Boolean).join('\n');
+        $('btHint').textContent='Review übernommen. Session speichern.';
+      });
+      $('btold').append(fig);
+    }
+  }
   return {
-    guide,
+    existing,guide,
     reset(){
       guide();
       generation++;batch=[];pending=false;raw.disabled=$('btSave').disabled=false;

@@ -109,22 +109,37 @@ document.addEventListener('DOMContentLoaded',()=>{
     if(!response.ok)throw Error('Datei nicht verfügbar. Bitte aktualisieren.');
     return response;
   }
+  async function linkedTrade(file){
+    const tag=file?.name.match(/^Auto-(Entry|Exit)-([0-9a-f]{24})\.jpg$/);
+    if(!tag)return null;
+    const matches=[];
+    for(const t of data.trades){
+      if(!t.sourceAccount||!t.sourceTradeId)continue;
+      const parts=t.sourceTradeId.split(':');
+      if(parts.length!==3)continue;
+      const uid=parts[tag[1]==='Entry'?1:2];
+      const bytes=new TextEncoder().encode([t.sourceAccount,uid,tag[1]].join('|'));
+      const hash=await crypto.subtle.digest('SHA-256',bytes);
+      if([...new Uint8Array(hash).slice(0,12)].map(v=>v.toString(16).padStart(2,'0')).join('')===tag[2])matches.push(t.id);
+    }
+    return matches;
+  }
   function choices(){
     const file=list.find(item=>item.id===files.value);
     const previous=target.dataset.manual||'';
-    const available=data.trades.filter(t=>!t.image).map(t=>{
+    const available=data.trades.filter(t=>!t.image||(t.extraCharts||[]).length<1).map(t=>{
       const end=Date.parse(t.exitAt||t.date+'T'+t.time);
       const start=Date.parse(t.entryAt)||end;
       return {t,end,gap:Math.max(0,start-file.time,file.time-end)};
     }).sort((a,b)=>a.gap-b.gap||b.end-a.end);
-    const matches=available.filter(x=>x.gap<=600000);
+    const matches=available.filter(x=>prepared?.links?prepared.links.includes(x.t.id):x.gap<=600000);
     target.replaceChildren(new Option(matches.length>1?'Mehrere Treffer · Konto wählen':'Trade auswählen',''));
     for(const {t,gap} of available){
-      target.add(new Option((gap<=600000?'★ ':'')+accName(t.accountId)+' · '+t.market+' · '+t.direction+' · '+(t.exitAt||t.date+' '+t.time)+' · '+t.pnl,t.id));
+      target.add(new Option((matches.some(m=>m.t.id===t.id)?'★ ':'')+(t.image?'[2. Bild] ':'')+accName(t.accountId)+' · '+t.market+' · '+t.direction+' · '+(t.exitAt||t.date+' '+t.time)+' · '+t.pnl,t.id));
     }
     if(previous&&available.some(x=>x.t.id===previous))target.value=previous;
     else if(matches.length===1)target.value=matches[0].t.id;
-    message.textContent=!available.length?'Noch kein Trade ohne Bild. Nach dem Abschluss erneut prüfen.':
+    message.textContent=prepared?.links?(matches.length===1?'Ausführungs-ID passt. Symbol und Bild prüfen.':matches.length?'Mehrere Teilabschlüsse. Bitte wählen.':'Warte auf den passenden Abschluss oder wähle manuell.') : !available.length?'Noch kein Trade ohne Bild. Nach dem Abschluss erneut prüfen.':
       matches.length===1?'Ein zeitlicher Treffer. Bitte prüfen.':matches.length?'Mehrere zeitliche Treffer. Bitte selbst auswählen.':'Kein zeitlicher Treffer. Manuelle Auswahl möglich.';
     confirm.disabled=!prepared||!target.value;
   }
@@ -140,7 +155,9 @@ document.addEventListener('DOMContentLoaded',()=>{
       const blob=pasted.get(id)?.file||await (await get('/shots/'+id)).blob();
       const url=await chartImage(blob);
       if(current!==generation)return;
-      prepared={id,url};
+      const links=await linkedTrade(list.find(item=>item.id===id));
+      if(current!==generation)return;
+      prepared={id,url,links,total:data.trades.length};
       image.src=url;
       choices();
     }catch{
@@ -169,7 +186,10 @@ document.addEventListener('DOMContentLoaded',()=>{
           message.textContent='Keine neuen Bilder.';
         }else if(panel.open&&(force||files.value!==prepared?.id))await preview();
       }
-      if(panel.open&&prepared&&prepared.id===files.value&&document.activeElement!==target)choices();
+      if(panel.open&&prepared&&prepared.id===files.value&&document.activeElement!==target){
+        if(prepared.links&&prepared.total!==data.trades.length)await preview();
+        else choices();
+      }
       if(panel.open&&list.length&&!prepared&&message.textContent==='Keine neuen Bilder.')await preview();
     }catch{message.textContent='Screenshot-Ordner nicht erreichbar.'}
     finally{busy=false}
@@ -190,18 +210,19 @@ document.addEventListener('DOMContentLoaded',()=>{
     if(pasted.has(id)){files.value=id;await preview()}
     panel.scrollIntoView({block:'start'});
   });
+  window.addEventListener('ifvg-frame',()=>refresh());
   files.onchange=preview;
   target.onchange=()=>{target.dataset.manual=target.value;confirm.disabled=!prepared||!target.value};
   confirm.onclick=()=>{
     if(!prepared||prepared.id!==files.value||localCacheFailed)return;
     const trade=data.trades.find(t=>t.id===target.value);
-    if(!trade||trade.image||editingTrade){
+    if(!trade||(trade.image&&trade.extraCharts?.length)||editingTrade){
       message.textContent='Bitte Bearbeitung beenden und freien Trade auswählen.';
       return;
     }
     const previous=data;
     data={...data,localShots:[...(data.localShots||[]),prepared.id],
-      trades:data.trades.map(t=>t===trade?{...t,image:prepared.url,updated_at:new Date().toISOString()}:t)};
+      trades:data.trades.map(t=>t===trade?{...t,...(t.image?{extraCharts:[prepared.url]}:{image:prepared.url}),updated_at:new Date().toISOString()}:t)};
     if(!window.ifvgLocal.write()){
       data=previous;
       message.textContent='Nicht gespeichert. Datei prüfen.';
@@ -361,6 +382,10 @@ document.addEventListener('DOMContentLoaded',()=>{
       const preview=new Image();
       preview.src=url;preview.alt='Screenshot-Vorschau';preview.style.maxWidth='100%';
       box.append(preview);
+      window.chartTools?.attach(box,url,text=>{
+        if(!current())return false;
+        proGet('note').value+='\n'+text;
+      });
       const bytes=Uint8Array.from(atob(url.split(',')[1]),c=>c.charCodeAt(0));
       const response=await fetch('/ocr',{method:'POST',headers:{'X-IFVG':'local'},body:bytes});
       if(!response.ok)throw Error();

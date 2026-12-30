@@ -12,6 +12,7 @@ from urllib.parse import urlsplit
 
 from ocr import recognize
 import mt_local
+import chart_tools
 from sync import connected, poll
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -109,7 +110,7 @@ class Handler(BaseHTTPRequestHandler):
             tag = '<script src="./vendor/supabase.js"></script>'
             if page.count(tag)!=1:
                 return self.send_error(500)
-            page = page.replace(tag,'<script src="/local.js"></script>')
+            page = page.replace(tag,'<script src="/local.js"></script><script src="/chart-tools.js"></script>')
             page = page.replace('if ("serviceWorker" in navigator)', 'if (false)')
             return self.send(page.encode(),'text/html; charset=utf-8')
         if path=='/local.js':
@@ -146,9 +147,28 @@ class Handler(BaseHTTPRequestHandler):
         self.send(file.read_bytes(),types[file.suffix])
 
     def do_POST(self):
-        if not self.allowed() or self.path not in ('/journal','/ocr','/mt5') or self.headers.get('X-IFVG')!='local':
+        if not self.allowed() or self.path not in ('/journal','/ocr','/mt5','/vision','/events','/frame') or self.headers.get('X-IFVG')!='local':
             return self.send_error(403)
         store = self.server.journal
+        if self.path in ('/vision','/events','/frame'):
+            try:
+                size=int(self.headers.get('Content-Length',0))
+                if not 0<size<=1600000:
+                    return self.send_error(413)
+                raw=self.rfile.read(size)
+                if self.path=='/events':
+                    result=chart_tools.recent(store.folder,json.loads(raw))
+                elif not raw.startswith(b'\xff\xd8\xff'):
+                    return self.send_error(400)
+                elif self.path=='/frame':
+                    result=dict(saved=chart_tools.save_frame(store.folder,raw,self.headers.get('X-Frame','')))
+                else:
+                    result=dict(text=chart_tools.analyze(raw))
+                return self.send(json.dumps(result).encode())
+            except RuntimeError as err:
+                return self.send(json.dumps(dict(error=str(err))).encode(),code=503)
+            except Exception:
+                return self.send_error(503)
         if self.path=='/mt5':
             try:
                 size = int(self.headers.get('Content-Length',0))
