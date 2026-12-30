@@ -41,3 +41,13 @@ class Installer(unittest.TestCase):
         root = self.base/'LiveUpClub'
         self.source.rename(root)
         self.assertEqual(prepare(self.base,self.source),root)
+
+    def test_upgrade_older_install(self):
+        old = self.base/'LiveUpClub'
+        (old/'bridge').mkdir(parents=True)
+        for name in ('index.html','Journal-Lokal.cmd','bridge/sync.py','bridge/local_server.py','bridge/local.js'):
+            (old/name).write_text('old')
+        new=prepare(self.base,self.source)
+        self.assertNotEqual(old,new)
+        self.assertEqual((old/'index.html').read_text(),'old')
+        self.assertTrue((new/'bridge/ocr.py').exists())

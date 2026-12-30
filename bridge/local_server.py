@@ -10,6 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from ocr import recognize
 from sync import connected, poll
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -71,6 +72,9 @@ class Journal:
             backup.replace(self.folder/'previous.json.gz')
         tmp.replace(self.file)
         self.revision = secrets.token_hex(16)
+
+
+ocr_lock = threading.Lock()
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -141,9 +145,20 @@ class Handler(BaseHTTPRequestHandler):
         self.send(file.read_bytes(),types[file.suffix])
 
     def do_POST(self):
-        if not self.allowed() or self.path!='/journal' or self.headers.get('X-IFVG')!='local':
+        if not self.allowed() or self.path not in ('/journal','/ocr') or self.headers.get('X-IFVG')!='local':
             return self.send_error(403)
         store = self.server.journal
+        if self.path=='/ocr':
+            try:
+                size = int(self.headers.get('Content-Length',0))
+                if not 0<size<=1600000:
+                    return self.send_error(413)
+                image = self.rfile.read(size)
+                with ocr_lock:
+                    result = recognize(image)
+                return self.send(json.dumps(dict(text=result)).encode())
+            except Exception:
+                return self.send_error(503)
         with store.lock:
             self.commit(store)
 
