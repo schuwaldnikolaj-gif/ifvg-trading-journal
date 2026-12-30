@@ -11,6 +11,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from ocr import recognize
+import mt_local
 from sync import connected, poll
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -145,9 +146,22 @@ class Handler(BaseHTTPRequestHandler):
         self.send(file.read_bytes(),types[file.suffix])
 
     def do_POST(self):
-        if not self.allowed() or self.path not in ('/journal','/ocr') or self.headers.get('X-IFVG')!='local':
+        if not self.allowed() or self.path not in ('/journal','/ocr','/mt5') or self.headers.get('X-IFVG')!='local':
             return self.send_error(403)
         store = self.server.journal
+        if self.path=='/mt5':
+            try:
+                size = int(self.headers.get('Content-Length',0))
+                if not 0<size<=1024:
+                    return self.send_error(413)
+                expected = json.loads(self.rfile.read(size))['account']
+                if not isinstance(expected,str):
+                    return self.send_error(400)
+                return self.send(json.dumps(mt_local.read(expected)).encode())
+            except ValueError as exc:
+                return self.send(json.dumps(dict(error=str(exc))).encode(),code=409)
+            except Exception:
+                return self.send(json.dumps(dict(error='MT5-Terminal und Anmeldung prüfen.')).encode(),code=503)
         if self.path=='/ocr':
             try:
                 size = int(self.headers.get('Content-Length',0))

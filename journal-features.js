@@ -98,7 +98,7 @@
     const signature=t=>JSON.stringify([t.accountId,t.market,t.direction,t.quantity,t.entry,t.exit,t.entryAt?.slice(0,19),t.exitAt?.slice(0,19)]);
     const anonymous=new Set(), identified=new Set(), sourceKeys=new Set();
     function remember(t){
-      if(t.sourceTradeId?.startsWith('NT8:'))sourceKeys.add(t.externalId);
+      if(/^(NT8|MT5):/.test(t.sourceTradeId||''))sourceKeys.add(t.externalId);
       if(t.entryAt)(t.sourceTradeId?identified:anonymous).add(signature(t));
     }
     existing.forEach(remember);

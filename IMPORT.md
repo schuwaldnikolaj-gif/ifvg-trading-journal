@@ -92,3 +92,25 @@ Beim Öffnen startet der lokale Server minimiert. Ein vorhandener Journal-Server
 4. Über Leere Felder übernehmen oder die einzelnen Vorschläge bestätigen. Merkmale separat prüfen. Eine Beschriftung allein belegt kein Signal. Eine Vorlage setzt nur den Strategienamen. Der zuletzt gespeicherte Strategiename wird vorgeschlagen. Rohtext wird nicht als Notiz gespeichert. Ein Screenshot allein reicht für Als Entwurf sichern.
 5. Unter Historie → Bearbeiten bei Bedarf Prognose, Preise und Ergebnis öffnen. Für die Auswertung Datum, Markt und Strategie ergänzen. Simulierter Trade benötigt Netto-R nach Kosten. Kein Entry ausdrücklich wählen, wenn das Setup ohne Ausführung blieb. Entwürfe zählen nicht für die Statistik. Der lokale Coach ist regelbasiert und berechnet geplantes CRV und Vergleichswerte aus bestätigten Simulationen. Keine KI-Prognose und keine automatische Erkennung von Gewinnern, Verlierern oder unbezeichneten Kursverläufen.
 6. Das Lab bleibt in der vorhandenen IndexedDB des Browserprofils. Regelmäßig separat exportieren. Duplikate beim wiederholten Einlesen derselben Backtesting-Sicherung vermeiden.
+
+## MetaTrader 5 und Screenshots im lokalen Journal
+
+Diese Version umfasst Replay und die optionale Windows-Verbindung zu MT5. Keine Supabase-Einrichtung. Die separate Cloud-Anleitung weiter oben gilt hier nicht. Bei einer älteren Installation zuerst beide Backups exportieren, die App schließen und den bisherigen lokalen Server per Strg+C beenden. Im neuen, vollständig entpackten GitHub-Ordner Desktop-einrichten.cmd ausführen. Die Programmdateien landen bei einem Upgrade unter LiveUpClub/Journal-Replay-MT5. Der Speicherort des Journals bleibt gleich.
+
+### Nur Screenshots
+
+Windows + Umschalt + S, Chart markieren und im sichtbaren Journal Strg + V drücken. Dafür ist keine MT5-Anbindung notwendig.
+
+- Backtesting → Erfassen erzeugt einen Replay-Entwurf. Bestätigte Vorschläge können gespeichert werden. MT5-Datumsangaben JJJJ.MM.TT und gängige Forex-, Gold- und Indexsymbole werden berücksichtigt. Brokersuffixe prüfen. Keine Ausführung wird aus dem Bild abgeleitet.
+- Trades öffnet den Screenshot-Eingang. Ein eingefügtes Bild ist erst nach der Zuordnung dauerhaft gespeichert. Die Uhrzeit des Einfügens dient als Hinweis. Bei einem älteren Bild den Trade selbst auswählen. Bestehende Bilder werden hier nicht ersetzt.
+- Trade erfassen legt ein Bild im Formular ab. Optional den Markt oder geprüften Text aus der lokalen OCR übernehmen. Bei automatischem Import denselben Trade nicht zusätzlich manuell anlegen.
+
+### Optionaler automatischer Import
+
+1. Windows 64 Bit, Python 3 mit passendem MetaTrader5-Paket und ein auf dem PC installiertes MT5-Terminal sind erforderlich. MT5-einrichten.cmd im entpackten Ordner einmal starten. Es lädt MetaTrader5 und seine Abhängigkeiten über pip als Binärpakete nach %LOCALAPPDATA%/IFVG-MT5/packages. Keine globale Installation. Falls pip keine kompatible Version findet, bleiben die Bildfunktionen nutzbar.
+2. Im Terminal das richtige Konto anmelden. Bei mehreren Installationen Server und Login besonders prüfen. Die Python-Schnittstelle kann das Standardterminal starten. Zugangsdaten ausschließlich in MT5 eingeben. Das Journal nutzt nur Konto- und Historienabfragen. Der Schutz gegen externen Python-Handel kann eingeschaltet bleiben.
+3. Im lokalen Journal unter Konten ein eigenes Zielkonto anlegen, sofern es noch fehlt. Unter Trades → MetaTrader 5 · IQ Capital → MT5 prüfen Server, Kontonummer und Währung abgleichen. Nur USD wird in das derzeitige Dollar-Journal übernommen. Bei anderen Währungen bleibt der Trade-Import gesperrt. Kein Währungswechsel und keine Umrechnung.
+4. Ein eigenes Ziel wählen, optional das erste Exit-Datum eingrenzen und die letzten zehn Vorschauzeilen sowie den Nettobetrag gegen die MT5-Historie prüfen. Die Bestätigung gilt für alle Abschlüsse ab dem gewählten Datum. Bei bereits manuell erfassten Trades Überschneidungen vermeiden.
+5. Die sichtbare App prüft alle 60 Sekunden das freigegebene Konto anhand von Server und Login. Bei Kontoabweichung pausiert MT5. Ein erneuter Klick auf MT5 prüfen öffnet wieder die Vorschau. MT5-Import stoppen entfernt die Zuordnung auf diesem Gerät. NinjaTrader bleibt unabhängig.
+
+Das Journal verarbeitet verfügbare Ausführungen in PC-Zeit, nach Position und FIFO. Ergebnis je Exit inklusive Swap abzüglich der gemeldeten Provision und Fee. Mehrere Einstiege werden anteilig zugeordnet. Offene Positionen werden nicht als abgeschlossene Trades gebucht. Fehlende Einstiege und Umkehrpositionen werden übersprungen. Separat verbuchte Kosten, nachträgliche Korrekturen und Serverzeitabweichungen gegen den Kontoauszug prüfen. Die Schnittstelle gilt für MT5, nicht MT4. Der Test mit dem echten Brokerterminal steht aus.

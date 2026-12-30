@@ -6,7 +6,8 @@
       if(!values.has(key))values.set(key,new Set());
       values.get(key).add(String(value));
     }
-    for(const m of text.matchAll(/\b(MNQ|MES|MYM|M2K|NQ|ES|YM|RTY|MGC|GC|MCL|CL|FDAX|FDXM|FESX|EURUSD|BTCUSD|ETHUSD)(?:[HMUZ]\d{1,4}|1!)?(?![A-Z0-9])/g))add('market',m[1]);
+    for(const m of text.matchAll(/\b(MNQ|MES|MYM|M2K|NQ|ES|YM|RTY|MGC|GC|MCL|CL|FDAX|FDXM|FESX|EURUSD|GBPUSD|USDJPY|USDCHF|AUDUSD|USDCAD|NZDUSD|GBPJPY|EURJPY|EURGBP|XAUUSD|XAGUSD|US30|US100|US500|NAS100|USTEC|SPX500|GER40|DE40|BTCUSD|ETHUSD)(?:[HMUZ]\d{1,4}|1!)?(?![A-Z0-9])/g))add('market',m[1]);
+    text=text.replace(/\b(20\d\d)\.(\d{2})\.(\d{2})\b/g,'$1-$2-$3');
     for(const m of text.matchAll(/\b(?:(20\d\d)-(\d\d)-(\d\d)|(\d{1,2})\.(\d{1,2})\.(20\d\d))\b/g)){
       const date=m[1]?m[0]:m[6]+'-'+m[5].padStart(2,'0')+'-'+m[4].padStart(2,'0');
       if(!isNaN(Date.parse(date))&&new Date(date).toISOString().startsWith(date))add('date',date);

@@ -12,7 +12,7 @@ import webbrowser
 
 URL = 'http://127.0.0.1:8765/'
 NAME = 'Live Up Club - IFVG Journal (Lokal)'
-REQUIRED = ('Journal-Lokal.cmd','index.html','bridge/local_server.py','bridge/local.js','bridge/sync.py','bridge/ocr.py','replay.js','replay.css')
+REQUIRED = ('Journal-Lokal.cmd','index.html','bridge/local_server.py','bridge/local.js','bridge/sync.py','bridge/ocr.py','bridge/mt_local.py','MT5-einrichten.cmd','replay.js','replay.css')
 
 
 def complete(root):
@@ -23,16 +23,16 @@ def prepare(base, source):
     """Reuse a full installation or stage the packaged files in a fresh directory."""
     root = base/'LiveUpClub'
     if root.is_dir():
-        for candidate in [root, root/'Journal-Replay-v1', *root.glob('ifvg-trading-journal*')]:
+        for candidate in [root, root/'Journal-Replay-MT5', *root.glob('ifvg-trading-journal*')]:
             if complete(candidate):
                 return candidate.resolve()
     if not complete(source):
         missing = ', '.join(p for p in REQUIRED if not (source/p).is_file())
         raise RuntimeError('Bitte das gesamte GitHub-ZIP entpacken. Im Startordner fehlt: '+missing)
     root.mkdir(exist_ok=True)
-    target = root/'Journal-Replay-v1'
+    target = root/'Journal-Replay-MT5'
     if target.exists():
-        target = root/'Journal-Replay-v1-Reparatur'
+        target = root/'Journal-Replay-MT5-Reparatur'
         if complete(target):
             return target.resolve()
         if target.exists():

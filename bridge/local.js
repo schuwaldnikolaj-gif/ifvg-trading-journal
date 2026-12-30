@@ -56,6 +56,8 @@ window.ifvgLocal=(()=>{
       const info='Lokal · '+names.length+' NT-Konten · '+rows.length+' Abschlüsse · ';
       feedStatus(info+(targets.size?'Auto-Import aktiv':'Auto-Import aus'));
       if(!targets.size||proGet('csvDialog').open||localCacheFailed)return;
+      const mt=JSON.parse(localStorage.getItem('ifvg.mt5.local.v1')||'null');
+      if(mt&&[...targets.values()].includes(mt.id))return feedStatus('NT8 und MT5 brauchen getrennte Zielkonten.');
       const done=new Set(data.localReceipts||[]);
       const key=r=>JSON.stringify([r[0],r[1],r[10]]);
       const pending=rows.filter(r=>targets.has(r[0])&&!done.has(key(r)));
@@ -86,7 +88,7 @@ window.ifvgLocal=(()=>{
 document.addEventListener('DOMContentLoaded',()=>{
   const panel=document.createElement('details');
   panel.innerHTML=`<summary>Screenshot-Eingang <span id="shotCount"></span></summary>
-    <p class="small">Speicherort für TradingView und NinjaTrader</p>
+    <p class="small">Strg + V zum Einfügen. Erst nach Bestätigung gespeichert. Ordner für MT5, TradingView und NinjaTrader</p>
     <code style="overflow-wrap:anywhere">%LOCALAPPDATA%\\IFVG\\Screenshots</code>
     <p class="small">PNG, JPEG oder WebP bis 12 MB. Vorschlag nach Dateiänderung in PC-Zeit, bis 10 Minuten vor oder nach dem Trade. Konto und Uhrzeit prüfen.</p>
     <button class="btn ghost" id="shotRefresh">Aktualisieren</button>
@@ -100,6 +102,7 @@ document.addEventListener('DOMContentLoaded',()=>{
   proGet('tradeFilters').before(panel);
   const files=proGet('shotFile'),target=proGet('shotTarget'),image=proGet('shotPreview');
   const message=proGet('shotStatus'),confirm=proGet('shotConfirm');
+  const pasted=new Map();
   let list=[],generation=0,busy=false,prepared=null,signature='';
   async function get(path){
     const response=await fetch(path,{headers:{'X-IFVG':'local'}});
@@ -134,7 +137,7 @@ document.addEventListener('DOMContentLoaded',()=>{
     image.removeAttribute('src');
     message.textContent='Vorschau wird erstellt …';
     try{
-      const blob=await (await get('/shots/'+id)).blob();
+      const blob=pasted.get(id)?.file||await (await get('/shots/'+id)).blob();
       const url=await chartImage(blob);
       if(current!==generation)return;
       prepared={id,url};
@@ -149,7 +152,7 @@ document.addEventListener('DOMContentLoaded',()=>{
     busy=true;
     try{
       const done=new Set(data.localShots||[]);
-      const next=(await (await get('/shots')).json()).filter(x=>!done.has(x.id)).sort((a,b)=>b.time-a.time);
+      const next=[...pasted.values(),...await (await get('/shots')).json()].filter(x=>!done.has(x.id)).sort((a,b)=>b.time-a.time);
       const key=next.map(x=>x.id).join();
       proGet('shotCount').textContent='· '+next.length+' offen';
       if(force||signature!==key){
@@ -171,6 +174,22 @@ document.addEventListener('DOMContentLoaded',()=>{
     }catch{message.textContent='Screenshot-Ordner nicht erreichbar.'}
     finally{busy=false}
   }
+  document.addEventListener('paste',async e=>{
+    if(!proGet('trades').classList.contains('active')||document.querySelector('dialog[open]'))return;
+    const file=e.clipboardData?.files[0];
+    if(!file||!['image/png','image/jpeg','image/webp'].includes(file.type))return;
+    e.preventDefault();
+    panel.open=true;
+    if(file.size>12000000||pasted.size>=8){
+      message.textContent='Maximal 8 eingefügte Bilder bis je 12 MB.';return;
+    }
+    const id=crypto.randomUUID();
+    pasted.set(id,{id,file,name:'Zwischenablage · ungesichert',time:Date.now()});
+    while(busy)await new Promise(resolve=>setTimeout(resolve,80));
+    await refresh(true);
+    if(pasted.has(id)){files.value=id;await preview()}
+    panel.scrollIntoView({block:'start'});
+  });
   files.onchange=preview;
   target.onchange=()=>{target.dataset.manual=target.value;confirm.disabled=!prepared||!target.value};
   confirm.onclick=()=>{
@@ -191,6 +210,7 @@ document.addEventListener('DOMContentLoaded',()=>{
     confirm.disabled=true;
     prepared=null;
     renderAfterSync();
+    pasted.delete(files.value);
     toast('Screenshot lokal zugeordnet.');
     refresh(true);
   };
@@ -198,4 +218,169 @@ document.addEventListener('DOMContentLoaded',()=>{
   proGet('shotRefresh').onclick=()=>refresh(true);
   refresh(true);
   setInterval(()=>refresh(),10000);
+});
+
+// MT5 keeps a separate, pinned account and never changes the NT8 mapping.
+document.addEventListener('DOMContentLoaded',()=>{
+  const panel=document.createElement('details');
+  panel.innerHTML=`<summary>MetaTrader 5 · IQ Capital</summary>
+    <p class="small">Öffne das gewünschte MT5-Konto. Die Vorschau liest dessen verfügbare Historie in PC-Zeit. Das Journal rechnet in USD.</p>
+    <div class="btrow"><button id="mtCheck" class="btn secondary">MT5 prüfen</button>
+    <button id="mtStop" class="btn ghost">MT5-Import stoppen</button></div>
+    <p id="mtInfo" role="status" class="small"></p>
+    <div id="mtOptions" hidden><label class="field">Eigenes Journal-Konto<select id="mtTarget"></select></label>
+    <label class="field">Ab Exit-Datum (leer = gesamte verfügbare Historie)<input type="date" id="mtDate"></label>
+    <p id="mtSummary"></p><div id="mtRows" class="table-scroll"></div>
+    <button id="mtEnable" class="btn primary" disabled>Geprüfte Trades übernehmen und Auto-Import aktivieren</button></div>`;
+  proGet('tradeFilters').before(panel);
+  const key='ifvg.mt5.local.v1', target=proGet('mtTarget'), since=proGet('mtDate');
+  const info=proGet('mtInfo'),enable=proGet('mtEnable'),options=proGet('mtOptions');
+  let sample=null,busy=false,epoch=0;
+  const config=()=>JSON.parse(localStorage.getItem(key)||'null');
+  const tell=text=>info.textContent=text;
+  function eligible(id){
+    return data.accounts.some(a=>a.id===id)&&![...feedConfig(data.ownerId).values()].includes(id);
+  }
+  function batch(snapshot,id,date){
+    if(snapshot.currency!=='USD')throw Error('Abweichende Kontowährung. Keine Umrechnung oder Übernahme.');
+    if(!eligible(id))throw Error('Bitte ein separates Journal-Konto für MT5 wählen.');
+    const seen=new Set(data.mt5Receipts||[]);
+    const rows=snapshot.rows.filter(r=>r[7].slice(0,10)>=date&&!seen.has(JSON.stringify([snapshot.name,r[10]])));
+    if(rows.some(r=>r[0]!==snapshot.name||!r[10].startsWith('MT5:')))throw Error('MT5-Kontodaten prüfen.');
+    const result=F.ninjaRows({headers:feedHeaders,rows},F.ninjaMap(feedHeaders),new Map([[snapshot.name,id]]),data.trades,false);
+    if(result.errors.length)throw Error('Unvollständige MT5-Zeilen. Import pausiert.');
+    return result;
+  }
+  function preview(){
+    enable.disabled=true;
+    const table=document.createElement('table');
+    proGet('mtRows').replaceChildren(table);
+    const summary=proGet('mtSummary');
+    try{
+      const {trades}=batch(sample,target.value,since.value);
+      summary.textContent=trades.length+' neue Abschlüsse · '+money(trades.reduce((s,t)=>s+t.pnl,0))+' netto · Vorschau der letzten 10';
+      for(const row of [['Exit','Markt','Richtung','Lots','Gebühren','Netto'],...trades.slice(0,10).map(t=>[t.exitAt,t.market,t.direction,t.quantity,money(t.fees),money(t.pnl)])]){
+        const tr=table.insertRow();row.forEach(v=>tr.insertCell().textContent=v);
+      }
+      enable.disabled=localCacheFailed;
+    }catch(e){summary.textContent=e.message}
+  }
+  function saveBatch(snapshot,cfg){
+    const {trades}=batch(snapshot,cfg.id,cfg.date);
+    if(!trades.length)return 0;
+    if(localCacheFailed||proGet('csvDialog').open)throw Error('Speicherung oder CSV-Vorschau prüfen.');
+    const old=data,now=new Date().toISOString();
+    const added=trades.map(t=>({...t,id:crypto.randomUUID(),ownerId:data.ownerId,session:session(t.time),
+      created_at:now,updated_at:now,liquidity:[],structure:[],ifvg:[],confirmation:[]}));
+    data={...data,trades:data.trades.concat(added),mt5Receipts:[...(data.mt5Receipts||[]),
+      ...added.map(t=>JSON.stringify([snapshot.name,t.sourceTradeId]))]};
+    if(!window.ifvgLocal.write()){data=old;throw Error('Lokale Sicherung fehlgeschlagen.')}
+    renderAfterSync();
+    return added.length;
+  }
+  function label(s){
+    return s.name+' · '+s.currency+' · '+s.rows.length+' Abschlüsse · '+s.skipped+' Positionen übersprungen';
+  }
+  async function check(manual){
+    const cfg=config(),version=epoch;
+    if(busy||document.hidden||(!manual&&(!cfg||!options.hidden)))return;
+    busy=true;
+    tell('MT5 wird lokal geprüft …');
+    try{
+      const response=await fetch('/mt5',{method:'POST',headers:{'X-IFVG':'local'},body:JSON.stringify({account:manual?'':cfg.name})});
+      const s=await response.json();
+      if(epoch!==version)return;
+      if(!response.ok)throw Error(s.error||'MT5 nicht erreichbar.');
+      if(manual){
+        sample=s;
+        target.replaceChildren(new Option('Zielkonto wählen',''));
+        for(const a of data.accounts.filter(a=>eligible(a.id)))target.add(new Option(a.name,a.id));
+        target.value=cfg?.name===s.name?cfg.id:'';
+        since.value=cfg?.name===s.name?cfg.date:'';
+        options.hidden=false;
+        tell(label(s)+' · Vorschau, Auto-Import pausiert bis zur Bestätigung');
+        preview();
+      }else{
+        if(cfg.name!==s.name||JSON.stringify(config())!==JSON.stringify(cfg))return;
+        const count=saveBatch(s,cfg);
+        tell(label(s)+' · Auto-Import aktiv · '+count+' neu');
+      }
+    }catch(e){if(version===epoch)tell(e.message)}
+    finally{busy=false}
+  }
+  target.onchange=since.onchange=preview;
+  enable.onclick=()=>{
+    if(!sample||busy||enable.disabled)return;
+    const cfg={name:sample.name,id:target.value,date:since.value};
+    if(!confirm(cfg.name+' → '+accName(cfg.id)+' · ab '+(cfg.date||'Historienbeginn')+' übernehmen? Bereits manuell erfasste Trades vorher prüfen.'))return;
+    try{
+      const count=saveBatch(sample,cfg);
+      localStorage.setItem(key,JSON.stringify(cfg));
+      options.hidden=true;
+      tell(label(sample)+' · Auto-Import aktiv · '+count+' neu');
+      sample=null;
+    }catch(e){tell(e.message)}
+  };
+  proGet('mtCheck').onclick=()=>check(true);
+  proGet('mtStop').onclick=()=>{
+    epoch++;localStorage.removeItem(key);sample=null;options.hidden=true;tell('MT5-Import aus.');
+  };
+  tell(config()?'MT5-Import eingerichtet.':'MT5-Import aus.');
+  check(false);
+  setInterval(()=>check(false),60000);
+});
+
+// A pasted chart in the trade editor stays in the unsaved form until confirmation.
+document.addEventListener('DOMContentLoaded',()=>{
+  const input=proGet('image'),form=proGet('tradeForm');
+  const box=document.createElement('div');
+  input.after(box);
+  const clear=()=>box.replaceChildren();
+  form.addEventListener('reset',clear);
+  document.addEventListener('paste',e=>{
+    if(!proGet('trade').classList.contains('active')||document.querySelector('dialog[open]'))return;
+    const file=e.clipboardData?.files[0];
+    if(!file||!['image/png','image/jpeg','image/webp'].includes(file.type))return;
+    e.preventDefault();
+    if(file.size>12000000)return toast('Bild bis 12 MB auswählen.','error');
+    if((input.files.length||editingTrade?.base?.image)&&!confirm('Vorhandenen Screenshot beim Speichern ersetzen?'))return;
+    const transfer=new DataTransfer();
+    transfer.items.add(file);
+    input.files=transfer.files;
+    input.dispatchEvent(new Event('change'));
+    toast('Bild im Formular. Vor dem Speichern prüfen.');
+  });
+  input.addEventListener('change',async()=>{
+    clear();
+    const file=input.files[0];
+    if(!file)return;
+    const current=()=>input.files[0]===file;
+    try{
+      const url=await chartImage(file);
+      if(!current())return;
+      const preview=new Image();
+      preview.src=url;preview.alt='Screenshot-Vorschau';preview.style.maxWidth='100%';
+      box.append(preview);
+      const bytes=Uint8Array.from(atob(url.split(',')[1]),c=>c.charCodeAt(0));
+      const response=await fetch('/ocr',{method:'POST',headers:{'X-IFVG':'local'},body:bytes});
+      if(!response.ok)throw Error();
+      const {text}=await response.json();
+      if(!current())return;
+      const found=Replay.parse(text);
+      const add=(title,fn)=>{
+        const btn=document.createElement('button');
+        btn.type='button';btn.className='btn ghost';btn.textContent=title;
+        btn.onclick=()=>{fn();btn.remove()};box.append(btn);
+      };
+      if(found.market&&!editingTrade)add('Markt übernehmen · '+found.market,()=>{
+        const market=proGet('market');
+        if(!Array.from(market.options).some(o=>o.value===found.market))market.add(new Option(found.market,found.market));
+        market.value=found.market;
+      });
+      if(text.trim())add('OCR-Text prüfen',()=>{
+        const value=prompt('Text für die Notiz prüfen',text.trim());
+        if(value?.trim())proGet('note').value+='\n'+value.trim();
+      });
+    }catch{if(current())box.append(' Lokale Texterkennung nicht verfügbar.')}
+  });
 });

@@ -7,3 +7,4 @@ assert.deepEqual(parse('NQ ES Entry 22 Entry 24 31.02.2026 TP 15% SL 20 ticks MF
 assert.deepEqual(parse('SL 1.500 Target 5 R 7234.5 Long 2:1 16:00'),{})
 assert.deepEqual(parse('Exit: 20,100.25 Entry: 20120 MESZ26'),{exit:'20100.25',entry:'20120',market:'MES'})
 assert.match(review([{trade:'draft',r:15},{trade:'done',r:-1.25}]),/-1.25 R/)
+assert.deepEqual(parse('XAUUSD.pro,M15 2026.03.02 10:00'),{market:'XAUUSD',date:'2026-03-02'})
