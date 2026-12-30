@@ -82,7 +82,7 @@ window.chartTools=(()=>{
       const nt=choice.value==='nt'?[...feedConfig(data.ownerId).keys()]:[];
       const mt=choice.value==='mt'?JSON.parse(localStorage.getItem('ifvg.mt5.local.v1')||'null')?.name:'';
       if(!nt.length&&!mt)throw Error('Zuerst den Auto-Import für dieses Konto einrichten.');
-      return JSON.stringify({nt,mt});
+      return JSON.stringify({nt,mt,minutes:mt?(JSON.parse(localStorage.getItem('ifvg.mt5.local.v1'))?.minutes||0):0});
     }
     function finish(msg){
       const session=active;active=null;

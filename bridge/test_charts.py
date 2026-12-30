@@ -55,3 +55,15 @@ class Charts(unittest.TestCase):
         r.status=302
         with self.assertRaises(RuntimeError):
             c.analyze(b'chart')
+
+    @patch('chart_tools.time.time',return_value=1700000000)
+    @patch('chart_tools.mt_local.module')
+    def test_server_shift(self,module,clock):
+        mt=module.return_value
+        mt.account_info.return_value=SimpleNamespace(server='Demo',login=42)
+        mt.DEAL_TYPE_BUY,mt.DEAL_TYPE_SELL=0,1
+        mt.DEAL_ENTRY_IN,mt.DEAL_ENTRY_OUT,mt.DEAL_ENTRY_INOUT,mt.DEAL_ENTRY_OUT_BY=0,1,2,3
+        mt.history_deals_get.return_value=[SimpleNamespace(type=0,entry=i,ticket=100+i,time_msc=(1700007200-age)*1000) for i,age in enumerate([8,1,60])]
+        result=c.recent(self.folder,dict(nt=[],mt='MT5:Demo:42',minutes=120))
+        mt.history_deals_get.assert_called_once_with(1700007110,1700007202)
+        self.assertEqual([e['kind'] for e in result['events']],['Entry','Exit'])

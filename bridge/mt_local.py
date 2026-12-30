@@ -1,6 +1,7 @@
 """Read MT5 history from the logged-in terminal. No trading calls."""
 from collections import defaultdict
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
+from mt_clock import offset
 from decimal import Decimal
 import os
 from pathlib import Path
@@ -18,7 +19,8 @@ def identity(info):
     return f'MT5:{info.server}:{info.login}'
 
 
-def snapshot(mt, expected=''):
+def snapshot(mt, expected='', minutes=0):
+    shift = offset(minutes)
     if not mt.initialize(timeout=12000):
         raise ValueError('MT5 öffnen und Verbindung prüfen.')
     try:
@@ -28,7 +30,7 @@ def snapshot(mt, expected=''):
             raise ValueError('Anderes MT5-Konto aktiv. Import pausiert.')
         if not mt.terminal_info() or not mt.terminal_info().connected:
             raise ValueError('MT5 ist offline.')
-        deals = mt.history_deals_get(datetime(1970,1,1,tzinfo=timezone.utc),datetime.now(timezone.utc))
+        deals = mt.history_deals_get(datetime(1970,1,1,tzinfo=timezone.utc),datetime.now(timezone.utc)+timedelta(hours=15))
         if deals is None or identity(mt.account_info()) != name:
             raise ValueError('Historie fehlt oder Konto gewechselt.')
         groups = defaultdict(list)
@@ -56,7 +58,7 @@ def snapshot(mt, expected=''):
                     skipped += 1
                     break
                 balance += size
-                stamp = datetime.fromtimestamp(d.time_msc/1000).strftime('%Y-%m-%d %H:%M:%S.%f')
+                stamp = datetime.fromtimestamp(d.time_msc/1000-shift).strftime('%Y-%m-%d %H:%M:%S.%f')
                 fees = -Decimal(str(d.commission))-Decimal(str(d.fee))
                 pnl = Decimal(str(d.profit))+Decimal(str(d.swap))
                 fills.append([name,d.symbol,str(d.ticket),stamp,size,d.price,1,fees,position,pnl])
@@ -78,6 +80,6 @@ def module():
     return MetaTrader5
 
 
-def read(expected):
+def read(expected, minutes=0):
     with lock:
-        return snapshot(module(),expected)
+        return snapshot(module(),expected,minutes)

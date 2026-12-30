@@ -40,3 +40,16 @@ class TestMT(TestCase):
     def test_open(self):
         self.mt.history_deals_get.return_value=[self.a]
         self.assertEqual(snapshot(self.mt)['rows'],[])
+
+    def test_broker_ahead(self):
+        import time
+        from datetime import datetime
+        now=int(time.time())
+        self.a.time_msc=(now+7190)*1000
+        self.b.time_msc=(now+7200)*1000
+        self.mt.history_deals_get.side_effect=lambda start,end: [self.a,self.b] if end.timestamp()>=now+7200 else []
+        row=snapshot(self.mt,minutes=120)['rows'][0]
+        self.assertEqual(datetime.fromisoformat(row[7]).timestamp(),now)
+        self.assertEqual(snapshot(self.mt)['rows'][0][10],row[10])
+        with self.assertRaises(ValueError):
+            snapshot(self.mt,minutes=900)

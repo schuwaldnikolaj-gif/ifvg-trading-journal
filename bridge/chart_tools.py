@@ -77,7 +77,8 @@ def nt_events(folder, names):
     return output
 
 
-def mt_events(name):
+def mt_events(name, minutes=0):
+    shift=mt_local.offset(minutes)
     with mt_local.lock:
         mt = mt_local.module()
         if not mt.initialize(timeout=8000):
@@ -86,7 +87,7 @@ def mt_events(name):
             if mt_local.identity(mt.account_info())!=name or not mt.terminal_info().connected:
                 raise ValueError('MT5-Konto prüfen')
             now=int(time.time())
-            deals=mt.history_deals_get(now-90,now+2)
+            deals=mt.history_deals_get(now+shift-90,now+shift+2)
             if deals is None or mt_local.identity(mt.account_info())!=name:
                 raise ValueError('MT5-Historie fehlt')
             out=[]
@@ -94,9 +95,9 @@ def mt_events(name):
                 if d.type not in (mt.DEAL_TYPE_BUY,mt.DEAL_TYPE_SELL):
                     continue
                 if d.entry in (mt.DEAL_ENTRY_OUT,mt.DEAL_ENTRY_OUT_BY,mt.DEAL_ENTRY_INOUT):
-                    out.append(event(name,d.ticket,'Exit',d.time_msc/1000))
+                    out.append(event(name,d.ticket,'Exit',d.time_msc/1000-shift))
                 if d.entry in (mt.DEAL_ENTRY_IN,mt.DEAL_ENTRY_INOUT):
-                    out.append(event(name,d.ticket,'Entry',d.time_msc/1000))
+                    out.append(event(name,d.ticket,'Entry',d.time_msc/1000-shift))
             return out
         finally:
             mt.shutdown()
@@ -108,7 +109,7 @@ def recent(folder, params):
         raise ValueError()
     items=nt_events(folder,names) if names else []
     if params.get('mt'):
-        items+=mt_events(params['mt'])
+        items+=mt_events(params['mt'],params.get('minutes',0))
     now=time.time()
     return dict(now=now,events=[e for e in items if -2<=now-e['time']<=12])
 

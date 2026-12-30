@@ -248,7 +248,10 @@ document.addEventListener('DOMContentLoaded',()=>{
     <p class="small">Öffne das gewünschte MT5-Konto. Die Vorschau liest dessen verfügbare Historie in PC-Zeit. Das Journal rechnet in USD.</p>
     <div class="btrow"><button id="mtCheck" class="btn secondary">MT5 prüfen</button>
     <button id="mtStop" class="btn ghost">MT5-Import stoppen</button></div>
-    <p id="mtInfo" role="status" class="small"></p>
+    <label class="field">MT5-Zeitkorrektur (Minuten vom Rohwert abziehen, Standard 0)
+    <input id="mtMinutes" type="number" min="-720" max="840" step="1" value="0"></label>
+    <p class="small">Wenn der Exit in der Vorschau 2 Stunden zu spät erscheint, 120 eingeben und MT5 prüfen. Erst nach Bestätigung gültig. Danach Chartfenster neu freigeben.</p>
+    <p id="mtInfo"  role="status" class="small"></p>
     <div id="mtOptions" hidden><label class="field">Eigenes Journal-Konto<select id="mtTarget"></select></label>
     <label class="field">Ab Exit-Datum (leer = gesamte verfügbare Historie)<input type="date" id="mtDate"></label>
     <p id="mtSummary"></p><div id="mtRows" class="table-scroll"></div>
@@ -259,6 +262,9 @@ document.addEventListener('DOMContentLoaded',()=>{
   let sample=null,busy=false,epoch=0;
   const config=()=>JSON.parse(localStorage.getItem(key)||'null');
   const tell=text=>info.textContent=text;
+  const clock=proGet('mtMinutes');
+  clock.value=config()?.minutes||0;
+  clock.oninput=()=>{sample=null;enable.disabled=true;tell('Bitte MT5 prüfen und Exit-Zeit vergleichen.');};
   function eligible(id){
     return data.accounts.some(a=>a.id===id)&&![...feedConfig(data.ownerId).values()].includes(id);
   }
@@ -279,6 +285,7 @@ document.addEventListener('DOMContentLoaded',()=>{
     const summary=proGet('mtSummary');
     try{
       const {trades}=batch(sample,target.value,since.value);
+      if(sample.rows.length&&new Date(sample.rows[0][7].replace(' ','T')).getTime()>Date.now()+60000)throw Error('Letzter Exit liegt in der Zukunft. Zeitkorrektur einstellen und erneut prüfen.');
       summary.textContent=trades.length+' neue Abschlüsse · '+money(trades.reduce((s,t)=>s+t.pnl,0))+' netto · Vorschau der letzten 10';
       for(const row of [['Exit','Markt','Richtung','Lots','Gebühren','Netto'],...trades.slice(0,10).map(t=>[t.exitAt,t.market,t.direction,t.quantity,money(t.fees),money(t.pnl)])]){
         const tr=table.insertRow();row.forEach(v=>tr.insertCell().textContent=v);
@@ -305,34 +312,39 @@ document.addEventListener('DOMContentLoaded',()=>{
   async function check(manual){
     const cfg=config(),version=epoch;
     if(busy||document.hidden||(!manual&&(!cfg||!options.hidden)))return;
+    if(!manual&&cfg.minutes===undefined)return tell('Nach Update bitte MT5 prüfen und Exit-Zeit bestätigen. Auto-Import pausiert.');
+    const minutes=manual?clock.valueAsNumber:(cfg.minutes||0);
+    if(manual&&!Number.isInteger(minutes))return tell('Bitte ganze Minuten eingeben.');
     busy=true;
+    clock.disabled=true;
     tell('MT5 wird lokal geprüft …');
     try{
-      const response=await fetch('/mt5',{method:'POST',headers:{'X-IFVG':'local'},body:JSON.stringify({account:manual?'':cfg.name})});
+      const response=await fetch('/mt5',{method:'POST',headers:{'X-IFVG':'local'},body:JSON.stringify({account:manual?'':cfg.name,minutes})});
       const s=await response.json();
       if(epoch!==version)return;
       if(!response.ok)throw Error(s.error||'MT5 nicht erreichbar.');
       if(manual){
-        sample=s;
+        sample={...s,minutes};
         target.replaceChildren(new Option('Zielkonto wählen',''));
         for(const a of data.accounts.filter(a=>eligible(a.id)))target.add(new Option(a.name,a.id));
         target.value=cfg?.name===s.name?cfg.id:'';
         since.value=cfg?.name===s.name?cfg.date:'';
         options.hidden=false;
-        tell(label(s)+' · Vorschau, Auto-Import pausiert bis zur Bestätigung');
+        tell(label(s)+(s.rows.length?' · Letzter Exit '+s.rows[0][7]:'')+' · Vorschau, Auto-Import pausiert bis zur Bestätigung');
         preview();
       }else{
         if(cfg.name!==s.name||JSON.stringify(config())!==JSON.stringify(cfg))return;
+        if(s.rows.length&&new Date(s.rows[0][7].replace(' ','T')).getTime()>Date.now()+60000)throw Error('Exit liegt in der Zukunft. MT5 prüfen und Zeitkorrektur einstellen.');
         const count=saveBatch(s,cfg);
         tell(label(s)+' · Auto-Import aktiv · '+count+' neu');
       }
     }catch(e){if(version===epoch)tell(e.message)}
-    finally{busy=false}
+    finally{busy=false;clock.disabled=false}
   }
   target.onchange=since.onchange=preview;
   enable.onclick=()=>{
     if(!sample||busy||enable.disabled)return;
-    const cfg={name:sample.name,id:target.value,date:since.value};
+    const cfg={name:sample.name,minutes:sample.minutes,id:target.value,date:since.value};
     if(!confirm(cfg.name+' → '+accName(cfg.id)+' · ab '+(cfg.date||'Historienbeginn')+' übernehmen? Bereits manuell erfasste Trades vorher prüfen.'))return;
     try{
       const count=saveBatch(sample,cfg);

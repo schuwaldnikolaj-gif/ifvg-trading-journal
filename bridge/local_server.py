@@ -174,10 +174,11 @@ class Handler(BaseHTTPRequestHandler):
                 size = int(self.headers.get('Content-Length',0))
                 if not 0<size<=1024:
                     return self.send_error(413)
-                expected = json.loads(self.rfile.read(size))['account']
+                request = json.loads(self.rfile.read(size))
+                expected = request['account']
                 if not isinstance(expected,str):
                     return self.send_error(400)
-                return self.send(json.dumps(mt_local.read(expected)).encode())
+                return self.send(json.dumps(mt_local.read(expected,request.get('minutes',0))).encode())
             except ValueError as exc:
                 return self.send(json.dumps(dict(error=str(exc))).encode(),code=409)
             except Exception:
